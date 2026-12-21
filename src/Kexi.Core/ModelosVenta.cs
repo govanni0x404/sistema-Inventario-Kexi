@@ -14,6 +14,7 @@ namespace Kexi.Core
 
     public class LineaVenta
     {
+        public int Id { get; set; }
         public int ProductoId { get; set; }
         public string Descripcion { get; set; }
         /// <summary>Unidades, packs o kilos vendidos.</summary>
@@ -25,6 +26,10 @@ namespace Kexi.Core
         public long Descuento { get; set; }
         public bool AfectoIva { get; set; } = true;
         public bool EsPeso { get; set; }
+
+        /// <summary>Cantidad ya devuelta con notas de crédito.</summary>
+        public decimal Devuelta { get; set; }
+        public decimal Disponible => Cantidad - Devuelta;
 
         // Mismo cálculo que la columna TOTAL_LINEA de la base de datos
         public long Bruto => (long)Math.Round(Cantidad * PrecioUnitario, 0, MidpointRounding.AwayFromZero);
@@ -49,6 +54,9 @@ namespace Kexi.Core
         public int Folio { get; set; }
         public DateTime Fecha { get; set; }
         public int SesionCajaId { get; set; }
+        public int? ClienteId { get; set; }
+        public string ClienteNombre { get; set; }
+        public string ClienteRut { get; set; }
         public string CajeroNombre { get; set; }
         public string EquipoNombre { get; set; }
         /// <summary>Descuento general, además de los descuentos por línea.</summary>
@@ -99,6 +107,14 @@ namespace Kexi.Core
         public string EquipoNombre { get; set; }
         public long Total { get; set; }
         public string Medios { get; set; }
+        public string ClienteNombre { get; set; }
+        /// <summary>Solo en notas de crédito: comprobante que se devuelve.</summary>
+        public int VentaFolio { get; set; }
+        public decimal CantidadVendida { get; set; }
+        public decimal CantidadDevuelta { get; set; }
+        public long MontoDevuelto { get; set; }
+        public string Estado => VentaFolio > 0 ? "Comprobante " + VentaFolio.ToString("000000")
+            : CantidadDevuelta == 0 ? "" : CantidadDevuelta >= CantidadVendida ? "Devuelta" : "Devuelta en parte";
     }
 
     public class SesionCaja
@@ -120,9 +136,11 @@ namespace Kexi.Core
         public long Transferencia { get; set; }
         public long Ingresos { get; set; }
         public long Retiros { get; set; }
+        public long DevueltoEfectivo { get; set; }
+        public long DevueltoOtros { get; set; }
         public long MontoInicial { get; set; }
         public long TotalVentas => Efectivo + Debito + Credito + Transferencia;
         /// <summary>Lo que debería haber en el cajón.</summary>
-        public long EfectivoEsperado => MontoInicial + Efectivo + Ingresos - Retiros;
+        public long EfectivoEsperado => MontoInicial + Efectivo + Ingresos - Retiros - DevueltoEfectivo;
     }
 }

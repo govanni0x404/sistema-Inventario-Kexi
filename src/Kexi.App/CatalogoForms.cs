@@ -127,6 +127,152 @@ namespace Kexi.App
         internal static string Nulo(string s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim();
     }
 
+    // ======================= CLIENTES =======================
+    internal class ClientesForm : ListaBaseForm<Cliente>
+    {
+        public ClientesForm() : base("Clientes", Sesion.Usuario.PuedeVender) { }
+
+        protected override IEnumerable<Columna<Cliente>> Columnas() => new[]
+        {
+            new Columna<Cliente>("RUT", c => c.Rut, 90),
+            new Columna<Cliente>("Nombre", c => c.Nombre, 220),
+            new Columna<Cliente>("Giro", c => c.Giro, 150),
+            new Columna<Cliente>("Teléfono", c => c.Telefono, 100),
+            new Columna<Cliente>("Comuna", c => c.Comuna, 100)
+        };
+
+        protected override List<Cliente> Cargar(string filtro, bool inactivos) => ClienteRepo.Listar(filtro, inactivos);
+        protected override bool Nuevo() => Editar(new Cliente());
+
+        protected override bool Editar(Cliente c)
+        {
+            using (var f = new ClienteEditForm(c)) return f.ShowDialog(this) == DialogResult.OK;
+        }
+
+        protected override bool EsActivo(Cliente c) => c.Activo;
+        protected override void CambiarActivo(Cliente c, bool activo) => ClienteRepo.CambiarActivo(c.Id, activo);
+        protected override bool MismoItem(Cliente a, Cliente b) => a.Id == b.Id;
+    }
+
+    internal class ClienteEditForm : Form
+    {
+        /// <summary>Cliente ya guardado (después de aceptar).</summary>
+        public Cliente Guardado { get; private set; }
+
+        public ClienteEditForm(Cliente c)
+        {
+            Ui.EstiloDialogo(this, c.Id == 0 ? "Nuevo cliente" : "Editar cliente", 520, 370);
+            var t = Ui.Tabla(110);
+            var rut = Ui.Campo(t, "RUT:", Ui.Texto(12));
+            var nombre = Ui.Campo(t, "Nombre:", Ui.Texto(150));
+            var giro = Ui.Campo(t, "Giro:", Ui.Texto(150));
+            var telefono = Ui.Campo(t, "Teléfono:", Ui.Texto(30));
+            var email = Ui.Campo(t, "Email:", Ui.Texto(120));
+            var direccion = Ui.Campo(t, "Dirección:", Ui.Texto(200));
+            var comuna = Ui.Campo(t, "Comuna:", Ui.Texto(60));
+            Ui.Completo(t, new Label { Text = "El RUT y el nombre son obligatorios.", ForeColor = Estilo.TextoSuave, AutoSize = true });
+            rut.Text = c.Rut; nombre.Text = c.Nombre; giro.Text = c.Giro; telefono.Text = c.Telefono;
+            email.Text = c.Email; direccion.Text = c.Direccion; comuna.Text = c.Comuna;
+            rut.Leave += (s, e) => { if (Rut.EsValido(rut.Text)) rut.Text = Rut.Formatear(rut.Text); };
+
+            var btnGuardar = Ui.Boton("Guardar");
+            var btnCancelar = Ui.Boton("Cancelar");
+            btnCancelar.DialogResult = DialogResult.Cancel;
+            Controls.Add(t);
+            Controls.Add(Ui.BarraBotones(btnGuardar, btnCancelar));
+            AcceptButton = btnGuardar;
+            CancelButton = btnCancelar;
+            btnGuardar.Click += (s, e) =>
+            {
+                var copia = new Cliente
+                {
+                    Id = c.Id, Rut = rut.Text, Nombre = nombre.Text, Giro = ProveedorEditForm.Nulo(giro.Text), Telefono = ProveedorEditForm.Nulo(telefono.Text),
+                    Email = ProveedorEditForm.Nulo(email.Text), Direccion = ProveedorEditForm.Nulo(direccion.Text), Comuna = ProveedorEditForm.Nulo(comuna.Text), Activo = c.Activo
+                };
+                if (Ui.Intentar(this, () => ClienteRepo.Guardar(copia)))
+                {
+                    Guardado = copia;
+                    DialogResult = DialogResult.OK;
+                }
+            };
+        }
+    }
+
+    /// <summary>Elegir el cliente de una venta, o crear uno nuevo en el momento.</summary>
+    internal class SelectorClienteForm : Form
+    {
+        private readonly TextBox _txt = new TextBox { MaxLength = 150, Dock = DockStyle.Top };
+        private readonly DataGridView _grilla = Ui.Grilla();
+        private readonly Timer _timer = new Timer { Interval = 250 };
+        private List<Cliente> _items = new List<Cliente>();
+
+        /// <summary>null con DialogResult.OK = venta sin cliente.</summary>
+        public Cliente Elegido { get; private set; }
+
+        public SelectorClienteForm()
+        {
+            Ui.EstiloDialogo(this, "Cliente de la venta: busque por RUT o nombre", 680, 460);
+            _grilla.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "RUT", FillWeight = 90, SortMode = DataGridViewColumnSortMode.NotSortable });
+            _grilla.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "Nombre", FillWeight = 280, SortMode = DataGridViewColumnSortMode.NotSortable });
+            var arriba = new Panel { Dock = DockStyle.Top, Height = 44, Padding = new Padding(10) };
+            arriba.Controls.Add(_txt);
+            var btnElegir = Ui.Boton("Elegir (Enter)", 130);
+            var btnNuevo = Ui.Boton("Nuevo (Ins)");
+            var btnSin = Ui.Boton("Sin cliente");
+            Controls.Add(_grilla);
+            Controls.Add(arriba);
+            Controls.Add(Ui.BarraBotones(btnElegir, btnNuevo, btnSin));
+
+            btnElegir.Click += (s, e) => Elegir();
+            btnNuevo.Click += (s, e) => Nuevo();
+            btnSin.Click += (s, e) => { Elegido = null; DialogResult = DialogResult.OK; };
+            _timer.Tick += (s, e) => Buscar();
+            _txt.TextChanged += (s, e) => { _timer.Stop(); _timer.Start(); };
+            _grilla.CellDoubleClick += (s, e) => { if (e.RowIndex >= 0) Elegir(); };
+            Load += (s, e) => Buscar();
+            Shown += (s, e) => _txt.Focus();
+            FormClosed += (s, e) => _timer.Dispose();
+        }
+
+        private void Buscar()
+        {
+            _timer.Stop();
+            if (!Ui.Intentar(this, () => _items = ClienteRepo.Listar(_txt.Text, max: 100))) return;
+            _grilla.Rows.Clear();
+            foreach (var c in _items) _grilla.Rows.Add(c.Rut, c.Nombre);
+        }
+
+        private void Elegir()
+        {
+            if (_timer.Enabled) Buscar();
+            var fila = _grilla.CurrentRow;
+            if (fila == null || fila.Index >= _items.Count) return;
+            Elegido = _items[fila.Index];
+            DialogResult = DialogResult.OK;
+        }
+
+        private void Nuevo()
+        {
+            // Si lo buscado es un RUT válido, ya queda escrito en la ficha
+            using (var f = new ClienteEditForm(new Cliente { Rut = Rut.EsValido(_txt.Text) ? Rut.Formatear(_txt.Text) : null }))
+                if (f.ShowDialog(this) == DialogResult.OK) { Elegido = f.Guardado; DialogResult = DialogResult.OK; }
+        }
+
+        protected override bool ProcessCmdKey(ref Message msg, Keys tecla)
+        {
+            if (tecla == Keys.Enter && !(ActiveControl is Button)) { Elegir(); return true; }
+            if (tecla == Keys.Escape) { Close(); return true; }
+            if (tecla == Keys.Insert) { Nuevo(); return true; }
+            if ((tecla == Keys.Down || tecla == Keys.Up) && _txt.Focused && _grilla.CurrentRow != null)
+            {
+                int i = _grilla.CurrentRow.Index + (tecla == Keys.Down ? 1 : -1);
+                if (i >= 0 && i < _grilla.Rows.Count) _grilla.CurrentCell = _grilla.Rows[i].Cells[0];
+                return true;
+            }
+            return base.ProcessCmdKey(ref msg, tecla);
+        }
+    }
+
     // ======================= USUARIOS =======================
     internal class UsuariosForm : ListaBaseForm<Usuario>
     {

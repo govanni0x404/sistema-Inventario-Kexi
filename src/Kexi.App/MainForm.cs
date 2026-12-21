@@ -46,10 +46,13 @@ namespace Kexi.App
             {
                 var ventas = new ToolStripMenuItem("Ventas");
                 ventas.DropDownItems.Add(Item("Punto de venta", Keys.F2, AbrirVenta));
-                ventas.DropDownItems.Add(Item("Ventas realizadas", Keys.None, () => Abrir(new VentasForm())));
+                ventas.DropDownItems.Add(Item("Ventas realizadas y devoluciones", Keys.F4, () => Abrir(new VentasForm())));
                 ventas.DropDownItems.Add(new ToolStripSeparator());
                 ventas.DropDownItems.Add(Item("Caja: abrir, ver y cerrar", Keys.F11, () => Abrir(new CajaForm())));
                 menu.Items.Add(ventas);
+                var clientes = new ToolStripMenuItem("Clientes");
+                clientes.Click += (s, e) => Abrir(new ClientesForm());
+                menu.Items.Add(clientes);
             }
 
             var productos = new ToolStripMenuItem("Productos");
@@ -70,7 +73,7 @@ namespace Kexi.App
                 menu.Items.Add(inventario);
             }
 
-            foreach (var nombre in new[] { "Clientes", "Reportes" })
+            foreach (var nombre in new[] { "Reportes" })
                 menu.Items.Add(new ToolStripMenuItem(nombre) { Enabled = false, ToolTipText = "Disponible en una próxima versión" });
 
             var config = new ToolStripMenuItem("Configuración");
@@ -134,7 +137,7 @@ namespace Kexi.App
 
             var atajos = new Label
             {
-                Text = (Sesion.Usuario.PuedeVender ? "F2 = Vender   ·   F11 = Caja   ·   " : "") + (Sesion.Usuario.PuedeEditarCatalogo
+                Text = (Sesion.Usuario.PuedeVender ? "F2 = Vender   ·   F4 = Ventas y devoluciones   ·   F11 = Caja   ·   " : "") + (Sesion.Usuario.PuedeEditarCatalogo
                     ? "F3 = Productos   ·   F6 = Entrada   ·   F7 = Historial   ·   F8 = Salida   ·   F9 = Conteo"
                     : "F3 = Productos"),
                 ForeColor = Estilo.TextoSuave, Dock = DockStyle.Top, Height = 30,

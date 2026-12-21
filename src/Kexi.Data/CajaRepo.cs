@@ -40,13 +40,15 @@ namespace Kexi.Data
             using (var cn = Db.Abrir()) return Resumen(cn, null, sesionId);
         }
 
-        private static ResumenCaja Resumen(IDbConnection cn, IDbTransaction tx, int sesionId)
+        internal static ResumenCaja Resumen(IDbConnection cn, IDbTransaction tx, int sesionId)
         {
             var r = cn.QueryFirst<ResumenCaja>(
                 "SELECT s.MONTO_INICIAL, " +
                 "(SELECT COUNT(*) FROM VENTAS v WHERE v.SESION_CAJA_ID = s.ID) AS CANTIDAD_VENTAS, " +
                 "COALESCE((SELECT SUM(m.MONTO) FROM CAJA_MOVIMIENTOS m WHERE m.SESION_CAJA_ID = s.ID AND m.TIPO = 'INGRESO'), 0) AS INGRESOS, " +
-                "COALESCE((SELECT SUM(m.MONTO) FROM CAJA_MOVIMIENTOS m WHERE m.SESION_CAJA_ID = s.ID AND m.TIPO = 'RETIRO'), 0) AS RETIROS " +
+                "COALESCE((SELECT SUM(m.MONTO) FROM CAJA_MOVIMIENTOS m WHERE m.SESION_CAJA_ID = s.ID AND m.TIPO = 'RETIRO'), 0) AS RETIROS, " +
+                "COALESCE((SELECT SUM(n.MONTO_DEVUELTO) FROM NOTAS_CREDITO n WHERE n.SESION_CAJA_ID = s.ID AND n.MEDIO_PAGO = 'EFECTIVO'), 0) AS DEVUELTO_EFECTIVO, " +
+                "COALESCE((SELECT SUM(n.MONTO_DEVUELTO) FROM NOTAS_CREDITO n WHERE n.SESION_CAJA_ID = s.ID AND n.MEDIO_PAGO <> 'EFECTIVO'), 0) AS DEVUELTO_OTROS " +
                 "FROM SESIONES_CAJA s WHERE s.ID = @sesionId", new { sesionId }, tx);
             foreach (var p in cn.Query<PagoVenta>(
                 "SELECT p.MEDIO_PAGO, SUM(p.MONTO) AS MONTO FROM VENTA_PAGOS p JOIN VENTAS v ON v.ID = p.VENTA_ID " +

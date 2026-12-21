@@ -22,12 +22,13 @@ namespace Kexi.App
         private readonly DataGridView _grilla = Ui.Grilla();
         private readonly Label _lblAviso = new Label { Dock = DockStyle.Bottom, Height = 34, TextAlign = ContentAlignment.MiddleLeft, Font = Estilo.Negrita, Padding = new Padding(8, 0, 0, 0) };
         private readonly Label _lblTotal = new Label { Dock = DockStyle.Top, Height = 80, Font = FuenteTotal, ForeColor = Estilo.Primario, TextAlign = ContentAlignment.MiddleRight };
-        private readonly Label _lblDetalle = new Label { Dock = DockStyle.Top, Height = 90, ForeColor = Estilo.TextoSuave, TextAlign = ContentAlignment.TopRight };
+        private readonly Label _lblDetalle = new Label { Dock = DockStyle.Top, Height = 110, ForeColor = Estilo.TextoSuave, TextAlign = ContentAlignment.TopRight };
         private readonly Dictionary<int, decimal> _stock = new Dictionary<int, decimal>();
 
         // Descuento general: en pesos, o en porcentaje (se recalcula si cambia la venta)
         private long _descuentoMonto;
         private decimal _descuentoPorcentaje;
+        private Cliente _cliente;
 
         public VentaForm(SesionCaja sesion)
         {
@@ -49,11 +50,12 @@ namespace Kexi.App
             btnCobrar.FlatStyle = FlatStyle.Flat;
             btnCobrar.Font = new Font("Segoe UI", 15f, FontStyle.Bold);
             var btnDescuento = BotonLateral("Descuento general (F5)", 40);
+            var btnCliente = BotonLateral("Cliente (F6)", 40);
             var btnBuscar = BotonLateral("Buscar producto (F4)", 40);
             var btnQuitar = BotonLateral("Quitar producto (Supr)", 40);
             var btnSalir = BotonLateral("Salir (Esc)", 40);
             // Dock.Top apila al revés: el último agregado queda arriba
-            foreach (var c in new Control[] { btnSalir, btnQuitar, btnBuscar, btnDescuento, btnCobrar, _lblDetalle, _lblTotal,
+            foreach (var c in new Control[] { btnSalir, btnQuitar, btnBuscar, btnCliente, btnDescuento, btnCobrar, _lblDetalle, _lblTotal,
                 new Label { Text = "TOTAL", Dock = DockStyle.Top, Height = 26, ForeColor = Estilo.TextoSuave, TextAlign = ContentAlignment.BottomRight } })
             {
                 derecha.Controls.Add(c);
@@ -93,6 +95,7 @@ namespace Kexi.App
 
             btnCobrar.Click += (s, e) => Cobrar();
             btnDescuento.Click += (s, e) => PedirDescuento();
+            btnCliente.Click += (s, e) => ElegirCliente();
             btnBuscar.Click += (s, e) => BuscarEnLista(_txtEscanear.Text, 1);
             btnQuitar.Click += (s, e) => Quitar();
             btnSalir.Click += (s, e) => Close();
@@ -118,6 +121,7 @@ namespace Kexi.App
                 case Keys.F12: Cobrar(); return true;
                 case Keys.F4: BuscarEnLista(_txtEscanear.Text, 1); return true;
                 case Keys.F5: PedirDescuento(); return true;
+                case Keys.F6: ElegirCliente(); return true;
                 case Keys.Enter when _txtEscanear.Focused: AgregarDesdeTexto(); return true;
                 case Keys.Enter when _grilla.ContainsFocus:
                     _grilla.EndEdit();
@@ -299,6 +303,15 @@ namespace Kexi.App
             _txtEscanear.Focus();
         }
 
+        private void ElegirCliente()
+        {
+            _grilla.EndEdit();
+            using (var f = new SelectorClienteForm())
+                if (f.ShowDialog(this) == DialogResult.OK) _cliente = f.Elegido; // null = venta sin cliente
+            Refrescar();
+            _txtEscanear.Focus();
+        }
+
         private void Quitar()
         {
             if (_grilla.CurrentRow != null) _grilla.Rows.Remove(_grilla.CurrentRow);
@@ -323,7 +336,7 @@ namespace Kexi.App
         {
             long subtotal = Lineas.Sum(l => l.Total), desc = DescuentoGeneral(subtotal);
             _lblTotal.Text = Clp.Formatear(subtotal - desc);
-            _lblDetalle.Text = $"{_grilla.Rows.Count} producto(s)" +
+            _lblDetalle.Text = (_cliente != null ? $"Cliente: {_cliente.Nombre}\n" : "") + $"{_grilla.Rows.Count} producto(s)" +
                 (desc > 0 ? $"\nSubtotal: {Clp.Formatear(subtotal)}\nDescuento{(_descuentoPorcentaje > 0 ? $" {_descuentoPorcentaje:0.##}%" : "")}: {Clp.Formatear(-desc)}" : "");
         }
 
@@ -357,7 +370,7 @@ namespace Kexi.App
             }
             var lineas = Lineas.ToList();
             long subtotal = lineas.Sum(l => l.Total);
-            var venta = new Venta { SesionCajaId = _sesion.Id, Lineas = lineas, Descuento = DescuentoGeneral(subtotal) };
+            var venta = new Venta { SesionCajaId = _sesion.Id, ClienteId = _cliente?.Id, Lineas = lineas, Descuento = DescuentoGeneral(subtotal) };
             if (subtotal - venta.Descuento <= 0) { Avisar("El total debe ser mayor que $0.", true); return; }
 
             using (var f = new CobroForm(venta))
@@ -366,6 +379,7 @@ namespace Kexi.App
             // La venta ya quedó guardada: limpiar antes de mostrar el comprobante
             _grilla.Rows.Clear();
             _stock.Clear();
+            _cliente = null;
             _descuentoMonto = 0;
             _descuentoPorcentaje = 0;
             Avisar("", false);
@@ -374,7 +388,7 @@ namespace Kexi.App
             Venta completa = null;
             DatosNegocio negocio = null;
             if (Ui.Intentar(this, () => { completa = VentaRepo.Obtener(venta.Id); negocio = ConfigNegocio.Datos(); }) && completa != null)
-                using (var f = new ComprobanteForm(completa, negocio, recienVendida: true)) f.ShowDialog(this);
+                using (var f = ComprobanteForm.DeVenta(completa, negocio, recienVendida: true)) f.ShowDialog(this);
             else Ui.Info(this, $"La venta N° {venta.Folio} quedó guardada. Puede ver el comprobante en Ventas realizadas.");
             _txtEscanear.Focus();
         }

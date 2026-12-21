@@ -44,8 +44,8 @@ namespace Kexi.App
     internal class ComprobanteForm : Form
     {
         private const float Zoom = 1.45f;
-        private readonly Venta _venta;
-        private readonly DatosNegocio _negocio;
+        private readonly Func<int, Ticket> _armar;
+        private readonly string _archivo;
         private readonly Panel _fondo = new Panel { Dock = DockStyle.Fill, AutoScroll = true, BackColor = Color.FromArgb(150, 155, 163) };
         private readonly PictureBox _papel = new PictureBox { BackColor = Color.White, SizeMode = PictureBoxSizeMode.AutoSize };
         private readonly RadioButton _rb58 = new RadioButton { Text = "58 mm", AutoSize = true, Margin = new Padding(6, 6, 3, 3) };
@@ -54,11 +54,21 @@ namespace Kexi.App
         private Ticket _ticket;
 
         /// <param name="recienVendida">true al terminar una venta: muestra el vuelto en grande.</param>
-        public ComprobanteForm(Venta venta, DatosNegocio negocio, bool recienVendida)
+        public static ComprobanteForm DeVenta(Venta v, DatosNegocio n, bool recienVendida) => new ComprobanteForm(
+            $"Comprobante N° {v.Folio:000000}", $"Comprobante-{v.Folio:000000}.pdf", mm => Ticket.DeVenta(v, n, mm),
+            !recienVendida ? null : v.Vuelto > 0 ? "Vuelto: " + Clp.Formatear(v.Vuelto) : "Venta registrada",
+            recienVendida ? "Nueva venta (Enter)" : "Cerrar (Esc)");
+
+        /// <param name="recienHecha">true al terminar la devolución: muestra en grande cuánto entregar.</param>
+        public static ComprobanteForm DeNota(NotaCredito c, DatosNegocio n, bool recienHecha) => new ComprobanteForm(
+            $"Nota de crédito N° {c.Folio:000000}", $"Nota-de-credito-{c.Folio:000000}.pdf", mm => Ticket.DeNotaCredito(c, n, mm),
+            recienHecha ? "Devolver: " + Clp.Formatear(c.MontoDevuelto) : null, "Cerrar (Esc)");
+
+        private ComprobanteForm(string titulo, string archivo, Func<int, Ticket> armar, string aviso, string textoCerrar)
         {
-            _venta = venta;
-            _negocio = negocio;
-            Text = "Comprobante N° " + venta.Folio.ToString("000000");
+            _armar = armar;
+            _archivo = archivo;
+            Text = titulo;
             Font = Estilo.Normal;
             StartPosition = FormStartPosition.CenterParent;
             Size = new Size(620, 720);
@@ -72,7 +82,7 @@ namespace Kexi.App
             var opciones = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 42, Padding = new Padding(10, 4, 10, 4), WrapContents = false };
             opciones.Controls.AddRange(new Control[] { new Label { Text = "Papel:", AutoSize = true, Margin = new Padding(3, 8, 3, 3) }, _rb58, _rb80, _lblAviso });
 
-            var btnCerrar = Ui.Boton(recienVendida ? "Nueva venta (Enter)" : "Cerrar (Esc)", 165);
+            var btnCerrar = Ui.Boton(textoCerrar, 165);
             var btnPdf = Ui.Boton("Guardar PDF (F6)", 150);
             var btnImprimir = Ui.Boton("Imprimir (F7)", 130);
             btnCerrar.Click += (s, e) => Close();
@@ -82,12 +92,12 @@ namespace Kexi.App
             _fondo.Controls.Add(_papel);
             Controls.Add(_fondo);
             Controls.Add(opciones);
-            if (recienVendida)
+            if (aviso != null)
                 Controls.Add(new Label
                 {
                     Dock = DockStyle.Top, Height = 64, Font = Estilo.Titulo, TextAlign = ContentAlignment.MiddleCenter,
                     ForeColor = Color.White, BackColor = Estilo.Ok,
-                    Text = venta.Vuelto > 0 ? "Vuelto: " + Clp.Formatear(venta.Vuelto) : "Venta registrada"
+                    Text = aviso
                 });
             Controls.Add(Ui.BarraBotones(btnCerrar, btnPdf, btnImprimir));
 
@@ -109,7 +119,7 @@ namespace Kexi.App
 
         private void Armar()
         {
-            _ticket = Ticket.DeVenta(_venta, _negocio, _rb58.Checked ? 58 : 80);
+            _ticket = _armar(_rb58.Checked ? 58 : 80);
             const float ppp = 96 * Zoom;
             var img = new Bitmap((int)(_ticket.AnchoPapelMm / 25.4f * ppp), (int)(_ticket.AltoMm / 25.4f * ppp));
             img.SetResolution(ppp, ppp);
@@ -135,7 +145,7 @@ namespace Kexi.App
             using (var d = new SaveFileDialog
             {
                 Title = "Guardar comprobante en PDF", Filter = "Documento PDF (*.pdf)|*.pdf", DefaultExt = "pdf",
-                FileName = $"Comprobante-{_venta.Folio:000000}.pdf"
+                FileName = _archivo
             })
             {
                 if (d.ShowDialog(this) != DialogResult.OK) return;
@@ -173,89 +183,6 @@ namespace Kexi.App
             if (tecla == Keys.Escape) { Close(); return true; }
             if (tecla == Keys.F6) { GuardarPdf(); return true; }
             if (tecla == Keys.F7) { Imprimir(); return true; }
-            return base.ProcessCmdKey(ref msg, tecla);
-        }
-    }
-
-    /// <summary>Ventas realizadas: buscar por fecha y volver a ver el comprobante.</summary>
-    internal class VentasForm : Form
-    {
-        private readonly DateTimePicker _desde = new DateTimePicker { Format = DateTimePickerFormat.Short, Width = 120, Margin = new Padding(3, 5, 10, 3) };
-        private readonly DateTimePicker _hasta = new DateTimePicker { Format = DateTimePickerFormat.Short, Width = 120, Margin = new Padding(3, 5, 10, 3) };
-        private readonly Label _lblTotal = new Label { AutoSize = true, Font = Estilo.Negrita, Margin = new Padding(16, 9, 3, 3) };
-        private readonly DataGridView _grilla = Ui.Grilla();
-
-        public VentasForm()
-        {
-            Text = Sesion.Usuario.EsAdmin ? "Ventas realizadas" : "Mis ventas";
-            Font = Estilo.Normal;
-            StartPosition = FormStartPosition.CenterParent;
-            Size = new Size(960, 620);
-            MinimumSize = new Size(760, 400);
-            ShowInTaskbar = false;
-            BackColor = Estilo.Fondo;
-
-            var arriba = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 46, Padding = new Padding(10, 4, 10, 4), WrapContents = false };
-            arriba.Controls.AddRange(new Control[]
-            {
-                new Label { Text = "Desde:", AutoSize = true, Margin = new Padding(3, 9, 3, 3) }, _desde,
-                new Label { Text = "Hasta:", AutoSize = true, Margin = new Padding(3, 9, 3, 3) }, _hasta, _lblTotal
-            });
-            foreach (var (titulo, peso, derecha) in new[]
-            {
-                ("Comprobante", 80f, false), ("Fecha", 110f, false), ("Cajero", 130f, false), ("Caja", 110f, false), ("Pago", 170f, false), ("Total", 90f, true)
-            })
-            {
-                var c = new DataGridViewTextBoxColumn { HeaderText = titulo, FillWeight = peso, SortMode = DataGridViewColumnSortMode.NotSortable };
-                if (derecha) c.DefaultCellStyle.Alignment = DataGridViewContentAlignment.MiddleRight;
-                _grilla.Columns.Add(c);
-            }
-            var btnCerrar = Ui.Boton("Cerrar (Esc)");
-            var btnVer = Ui.Boton("Ver comprobante (Enter)", 190);
-            btnCerrar.Click += (s, e) => Close();
-            btnVer.Click += (s, e) => Ver();
-            Controls.Add(_grilla);
-            Controls.Add(arriba);
-            Controls.Add(Ui.BarraBotones(btnCerrar, btnVer));
-
-            _desde.ValueChanged += (s, e) => Cargar();
-            _hasta.ValueChanged += (s, e) => Cargar();
-            _grilla.CellDoubleClick += (s, e) => { if (e.RowIndex >= 0) Ver(); };
-            Load += (s, e) => Cargar();
-            Shown += (s, e) => _grilla.Focus();
-        }
-
-        private void Cargar()
-        {
-            const int max = 1000;
-            System.Collections.Generic.List<VentaResumen> ventas = null;
-            if (!Ui.Intentar(this, () => ventas = VentaRepo.Listar(_desde.Value, _hasta.Value, Sesion.Usuario.EsAdmin ? (int?)null : Sesion.Usuario.Id, max))) return;
-            _grilla.Rows.Clear();
-            long total = 0;
-            foreach (var v in ventas)
-            {
-                int i = _grilla.Rows.Add(v.Folio.ToString("000000"), v.Fecha.ToString("dd-MM-yyyy HH:mm"), v.CajeroNombre, v.EquipoNombre, v.Medios, Clp.Formatear(v.Total));
-                _grilla.Rows[i].Tag = v.Id;
-                total += v.Total;
-            }
-            _lblTotal.Text = ventas.Count == max
-                ? $"Se muestran las últimas {max} ventas: elija menos días"
-                : $"{ventas.Count} venta(s)  ·  {Clp.Formatear(total)}";
-        }
-
-        private void Ver()
-        {
-            if (_grilla.CurrentRow == null) return;
-            Venta v = null;
-            DatosNegocio n = null;
-            if (!Ui.Intentar(this, () => { v = VentaRepo.Obtener((int)_grilla.CurrentRow.Tag); n = ConfigNegocio.Datos(); }) || v == null) return;
-            using (var f = new ComprobanteForm(v, n, recienVendida: false)) f.ShowDialog(this);
-        }
-
-        protected override bool ProcessCmdKey(ref Message msg, Keys tecla)
-        {
-            if (tecla == Keys.Escape) { Close(); return true; }
-            if (tecla == Keys.Enter && _grilla.Focused) { Ver(); return true; }
             return base.ProcessCmdKey(ref msg, tecla);
         }
     }

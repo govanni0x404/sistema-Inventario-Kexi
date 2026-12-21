@@ -55,7 +55,7 @@ namespace Kexi.App
 
         public CajaForm()
         {
-            Ui.EstiloDialogo(this, "Caja de " + Equipo, 600, 400);
+            Ui.EstiloDialogo(this, "Caja de " + Equipo, 600, 440);
             var t = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(24, 18, 24, 8), ColumnCount = 2, RowCount = 2 };
             t.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 60));
             t.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 40));
@@ -99,10 +99,15 @@ namespace Kexi.App
             _lblEstado.Text = $"Abierta por {_sesion.UsuarioNombre} el {_sesion.AbiertaEn:dd-MM-yyyy} a las {_sesion.AbiertaEn:HH:mm}";
             _lblEstado.ForeColor = Estilo.Ok;
             _lblNombres.Text = $"Ventas ({r.CantidadVentas})\n   Efectivo\n   Débito\n   Crédito\n   Transferencia\n\n" +
-                               "Monto inicial\nIngresos\nRetiros\n\nEFECTIVO QUE DEBE HABER";
+                               "Monto inicial\nIngresos\nRetiros\nDevoluciones en efectivo\n\nEFECTIVO QUE DEBE HABER";
             _lblMontos.Text = string.Join("\n", Clp.Formatear(r.TotalVentas), Clp.Formatear(r.Efectivo), Clp.Formatear(r.Debito),
                 Clp.Formatear(r.Credito), Clp.Formatear(r.Transferencia), "", Clp.Formatear(r.MontoInicial), Clp.Formatear(r.Ingresos),
-                Clp.Formatear(-r.Retiros), "", Clp.Formatear(r.EfectivoEsperado));
+                Clp.Formatear(-r.Retiros), Clp.Formatear(-r.DevueltoEfectivo), "", Clp.Formatear(r.EfectivoEsperado));
+            if (r.DevueltoOtros > 0)
+            {
+                _lblNombres.Text += "\n\nDevuelto por tarjeta o transferencia";
+                _lblMontos.Text += "\n\n" + Clp.Formatear(-r.DevueltoOtros);
+            }
         }
 
         /// <summary>Caja lista para que venda el usuario actual. Si está cerrada, ofrece abrirla. null = no se puede vender.</summary>

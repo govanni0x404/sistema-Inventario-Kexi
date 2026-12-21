@@ -48,12 +48,7 @@ namespace Kexi.Core
             var t = new Ticket(anchoPapelMm);
             var tot = v.Totales;
 
-            t.Centro(n.Nombre, negrita: true, grande: true);
-            if (!string.IsNullOrWhiteSpace(n.Rut)) t.Centro("RUT: " + n.Rut);
-            t.Centro(n.Giro);
-            t.Centro(n.Direccion);
-            if (!string.IsNullOrWhiteSpace(n.Telefono)) t.Centro("Tel: " + n.Telefono);
-            t.Separador();
+            t.Encabezado(n);
             t.Centro("COMPROBANTE INTERNO", negrita: true);
             t.Centro("N° " + v.Folio.ToString("000000"), negrita: true);
             t.Centro("No válido como boleta ni factura");
@@ -61,6 +56,7 @@ namespace Kexi.Core
             t.Par("Fecha:", v.Fecha.ToString("dd-MM-yyyy HH:mm", CultureInfo.InvariantCulture));
             t.Par("Cajero:", v.CajeroNombre);
             t.Par("Caja:", v.EquipoNombre);
+            t.Cliente(v.ClienteNombre, v.ClienteRut);
             t.Separador();
 
             foreach (var l in v.Lineas)
@@ -102,6 +98,60 @@ namespace Kexi.Core
                 t.Centro(n.MensajePie);
             }
             return t;
+        }
+
+        public static Ticket DeNotaCredito(NotaCredito c, DatosNegocio n, int anchoPapelMm)
+        {
+            var t = new Ticket(anchoPapelMm);
+            t.Encabezado(n);
+            t.Centro("NOTA DE CRÉDITO INTERNA", negrita: true);
+            t.Centro("N° " + c.Folio.ToString("000000"), negrita: true);
+            t.Centro("No válida como documento tributario");
+            t.Separador();
+            t.Par("Fecha:", c.Fecha.ToString("dd-MM-yyyy HH:mm", CultureInfo.InvariantCulture));
+            t.Par("Del comprobante:", "N° " + c.VentaFolio.ToString("000000"));
+            t.Par("Autorizó:", c.UsuarioNombre);
+            t.Cliente(c.ClienteNombre, c.ClienteRut);
+            t.Separador();
+            foreach (var l in c.Lineas)
+            {
+                t.Izquierda(l.Descripcion);
+                t.Par("  Devuelve " + (l.EsPeso ? l.Cantidad.ToString("0.000", Chile) + " kg" : l.Cantidad.ToString("0.###", Chile)), Clp.Formatear(l.Monto));
+            }
+            t.Separador();
+            t.Par("TOTAL", Clp.Formatear(c.Total), negrita: true, grande: true);
+            c.DesglosarIva(out var neto, out var iva);
+            if (neto != 0 || iva != 0)
+            {
+                t.Par("Neto", Clp.Formatear(neto));
+                t.Par($"IVA {c.IvaPorcentaje.ToString("0.##", Chile)}%", Clp.Formatear(iva));
+            }
+            if (c.Exento != 0) t.Par("Exento", Clp.Formatear(c.Exento));
+            t.Separador();
+            t.Izquierda("Dinero devuelto:");
+            t.Par("  " + c.MedioNombre, Clp.Formatear(c.MontoDevuelto), negrita: true);
+            t.Izquierda("Motivo: " + c.Motivo);
+            for (int i = 0; i < 3; i++) t.Lineas.Add(new LineaTicket());
+            t.Centro(new string('_', 24));
+            t.Centro("Firma del cliente");
+            return t;
+        }
+
+        private void Encabezado(DatosNegocio n)
+        {
+            Centro(n.Nombre, negrita: true, grande: true);
+            if (!string.IsNullOrWhiteSpace(n.Rut)) Centro("RUT: " + n.Rut);
+            Centro(n.Giro);
+            Centro(n.Direccion);
+            if (!string.IsNullOrWhiteSpace(n.Telefono)) Centro("Tel: " + n.Telefono);
+            Separador();
+        }
+
+        private void Cliente(string nombre, string rut)
+        {
+            if (string.IsNullOrWhiteSpace(nombre)) return;
+            Izquierda("Cliente: " + nombre);
+            Par("RUT:", rut);
         }
 
         public void Separador() => Lineas.Add(new LineaTicket { Texto = new string('-', Columnas) });
