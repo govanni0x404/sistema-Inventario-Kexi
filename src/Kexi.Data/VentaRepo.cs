@@ -1,0 +1,130 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
+using Dapper;
+using Kexi.Core;
+
+namespace Kexi.Data
+{
+    public static class VentaRepo
+    {
+        /// <summary>
+        /// Guarda la venta completa (líneas, pagos, folio) y descuenta el stock: todo o nada.
+        /// Deja en <paramref name="v"/> el Id y el folio asignados.
+        /// </summary>
+        public static void Registrar(Venta v, int usuarioId)
+        {
+            ValidarLineas(v);
+            Db.EnTransaccion((cn, tx) =>
+            {
+                if (CajaRepo.BloquearAbierta(cn, tx, v.SesionCajaId) != usuarioId)
+                    throw new ValidacionException("La caja la abrió otro usuario. Debe cerrarse antes de vender con el suyo.");
+
+                bool permitirSinStock = Config(cn, tx, "PERMITIR_VENTA_SIN_STOCK", "NO") == "SI";
+                v.IvaPorcentaje = decimal.Parse(Config(cn, tx, "IVA_PORCENTAJE", "19"), CultureInfo.InvariantCulture);
+                ValidarPagos(v);
+
+                // Siempre en el mismo orden, para que dos cajas no se bloqueen entre sí
+                var costos = new Dictionary<int, long>();
+                foreach (var g in v.Lineas.GroupBy(l => l.ProductoId).OrderBy(g => g.Key))
+                {
+                    var p = cn.QueryFirstOrDefault<Producto>(
+                        "SELECT ID, NOMBRE, TIPO_VENTA, STOCK, COSTO, AFECTO_IVA, ACTIVO FROM PRODUCTOS WHERE ID = @id FOR UPDATE WITH LOCK", new { id = g.Key }, tx);
+                    if (p == null || !p.Activo) throw new ValidacionException($"\"{g.First().Descripcion}\" ya no está disponible para la venta.");
+                    foreach (var l in g)
+                    {
+                        if (!p.EsPeso && l.Cantidad != Math.Floor(l.Cantidad))
+                            throw new ValidacionException($"\"{p.Nombre}\" se vende por unidad: la cantidad debe ser un número entero.");
+                        l.AfectoIva = p.AfectoIva;
+                    }
+                    var unidades = g.Sum(l => l.UnidadesStock);
+                    if (unidades != Math.Round(unidades, 3)) throw new ValidacionException($"\"{p.Nombre}\": use como máximo 3 decimales.");
+                    if (unidades > p.Stock && !permitirSinStock)
+                        throw new ValidacionException($"No hay stock suficiente de \"{p.Nombre}\": quedan {p.Stock:0.###} y se quieren vender {unidades:0.###}.");
+                    costos[p.Id] = p.Costo;
+                    cn.Execute("UPDATE PRODUCTOS SET STOCK = STOCK - @unidades WHERE ID = @id", new { unidades, id = p.Id }, tx);
+                }
+
+                // El folio se toma al final: así las otras cajas esperan lo mínimo y no quedan números saltados
+                cn.Execute("UPDATE FOLIOS SET ULTIMO = ULTIMO + 1 WHERE TIPO = 'COMPROBANTE'", transaction: tx);
+                v.Folio = cn.ExecuteScalar<int>("SELECT ULTIMO FROM FOLIOS WHERE TIPO = 'COMPROBANTE'", transaction: tx);
+                v.Id = cn.ExecuteScalar<int>(
+                    "INSERT INTO VENTAS (FOLIO, SESION_CAJA_ID, DESCUENTO, IVA_PORCENTAJE) VALUES (@Folio, @SesionCajaId, @Descuento, @IvaPorcentaje) RETURNING ID",
+                    new { v.Folio, v.SesionCajaId, v.Descuento, v.IvaPorcentaje }, tx);
+                foreach (var l in v.Lineas)
+                    cn.Execute("INSERT INTO VENTA_DETALLE (VENTA_ID, PRODUCTO_ID, DESCRIPCION, CANTIDAD, FACTOR, PRECIO_UNITARIO, DESCUENTO, COSTO_UNITARIO, AFECTO_IVA) " +
+                               "VALUES (@venta, @ProductoId, @Descripcion, @Cantidad, @Factor, @PrecioUnitario, @Descuento, @costo, @AfectoIva)",
+                        new { venta = v.Id, l.ProductoId, l.Descripcion, l.Cantidad, l.Factor, l.PrecioUnitario, l.Descuento, costo = costos[l.ProductoId], l.AfectoIva }, tx);
+                foreach (var p in v.Pagos)
+                    cn.Execute("INSERT INTO VENTA_PAGOS (VENTA_ID, MEDIO_PAGO, MONTO, RECIBIDO) VALUES (@venta, @MedioPago, @Monto, @Recibido)",
+                        new { venta = v.Id, p.MedioPago, p.Monto, p.Recibido }, tx);
+            });
+        }
+
+        public static Venta Obtener(int id)
+        {
+            using (var cn = Db.Abrir())
+            {
+                var v = cn.QueryFirstOrDefault<Venta>(
+                    "SELECT v.ID, v.FOLIO, v.FECHA, v.SESION_CAJA_ID, v.DESCUENTO, v.IVA_PORCENTAJE, u.NOMBRE AS CAJERO_NOMBRE, e.NOMBRE AS EQUIPO_NOMBRE " +
+                    "FROM VENTAS v JOIN SESIONES_CAJA s ON s.ID = v.SESION_CAJA_ID JOIN USUARIOS u ON u.ID = s.USUARIO_ID JOIN EQUIPOS e ON e.ID = s.EQUIPO_ID " +
+                    "WHERE v.ID = @id", new { id });
+                if (v == null) return null;
+                v.Lineas = cn.Query<LineaVenta>(
+                    "SELECT d.PRODUCTO_ID, d.DESCRIPCION, d.CANTIDAD, d.FACTOR, d.PRECIO_UNITARIO, d.DESCUENTO, d.AFECTO_IVA, " +
+                    "(p.TIPO_VENTA = 'PESO') AS ES_PESO FROM VENTA_DETALLE d JOIN PRODUCTOS p ON p.ID = d.PRODUCTO_ID " +
+                    "WHERE d.VENTA_ID = @id ORDER BY d.ID", new { id }).ToList();
+                v.Pagos = cn.Query<PagoVenta>(
+                    "SELECT p.MEDIO_PAGO, m.NOMBRE AS MEDIO_NOMBRE, p.MONTO, p.RECIBIDO FROM VENTA_PAGOS p JOIN MEDIOS_PAGO m ON m.CODIGO = p.MEDIO_PAGO " +
+                    "WHERE p.VENTA_ID = @id ORDER BY p.ID", new { id }).ToList();
+                return v;
+            }
+        }
+
+        /// <summary>Ventas entre dos días (ambos incluidos), de la más nueva a la más antigua.</summary>
+        /// <param name="usuarioId">Solo las de ese cajero; null = todas.</param>
+        public static List<VentaResumen> Listar(DateTime desde, DateTime hasta, int? usuarioId, int max = 1000)
+        {
+            using (var cn = Db.Abrir())
+                return cn.Query<VentaResumen>(
+                    $"SELECT FIRST {Math.Max(1, max)} v.ID, v.FOLIO, v.FECHA, u.NOMBRE AS CAJERO_NOMBRE, e.NOMBRE AS EQUIPO_NOMBRE, " +
+                    "(SELECT SUM(d.TOTAL_LINEA) FROM VENTA_DETALLE d WHERE d.VENTA_ID = v.ID) - v.DESCUENTO AS TOTAL, " +
+                    "(SELECT CAST(LIST(m.NOMBRE, ' + ') AS VARCHAR(200)) FROM VENTA_PAGOS p JOIN MEDIOS_PAGO m ON m.CODIGO = p.MEDIO_PAGO WHERE p.VENTA_ID = v.ID) AS MEDIOS " +
+                    "FROM VENTAS v JOIN SESIONES_CAJA s ON s.ID = v.SESION_CAJA_ID JOIN USUARIOS u ON u.ID = s.USUARIO_ID JOIN EQUIPOS e ON e.ID = s.EQUIPO_ID " +
+                    "WHERE v.FECHA >= @desde AND v.FECHA < @hasta " + (usuarioId.HasValue ? "AND s.USUARIO_ID = @usuarioId " : "") +
+                    "ORDER BY v.FECHA DESC, v.ID DESC",
+                    new { desde = desde.Date, hasta = hasta.Date.AddDays(1), usuarioId }).ToList();
+        }
+
+        private static void ValidarLineas(Venta v)
+        {
+            if (v.Lineas.Count == 0) throw new ValidacionException("Agregue al menos un producto.");
+            foreach (var l in v.Lineas)
+            {
+                if (l.Cantidad <= 0) throw new ValidacionException($"Ingrese la cantidad de \"{l.Descripcion}\".");
+                if (l.Cantidad > InventarioRepo.CantidadMaxima) throw new ValidacionException($"La cantidad de \"{l.Descripcion}\" es demasiado grande.");
+                if (l.Cantidad != Math.Round(l.Cantidad, 3)) throw new ValidacionException($"\"{l.Descripcion}\": use como máximo 3 decimales (gramos).");
+                if (l.PrecioUnitario <= 0) throw new ValidacionException($"\"{l.Descripcion}\" no tiene precio de venta.");
+                if (l.Descuento < 0 || l.Descuento > l.Bruto) throw new ValidacionException($"El descuento de \"{l.Descripcion}\" no es válido.");
+            }
+            if (v.Descuento < 0) throw new ValidacionException("El descuento no puede ser negativo.");
+            if (v.Lineas.Sum(l => l.Total) - v.Descuento <= 0) throw new ValidacionException("El total de la venta debe ser mayor que $0.");
+        }
+
+        private static void ValidarPagos(Venta v)
+        {
+            if (v.Pagos.Any(p => p.Monto <= 0) || v.Pagos.GroupBy(p => p.MedioPago).Any(g => g.Count() > 1))
+                throw new ValidacionException("Los pagos no son válidos.");
+            long total = v.Totales.Total;
+            long otros = v.Pagos.Where(p => p.MedioPago != MediosPago.Efectivo).Sum(p => p.Monto);
+            var efectivo = v.Pagos.FirstOrDefault(p => p.MedioPago == MediosPago.Efectivo);
+            if (otros > total) throw new ValidacionException("Los pagos con tarjeta o transferencia superan el total.");
+            if ((efectivo?.Monto ?? 0) != Clp.RedondearEfectivo(total - otros)) throw new ValidacionException("Los pagos no cuadran con el total de la venta.");
+            if (efectivo != null && (efectivo.Recibido ?? 0) < efectivo.Monto) throw new ValidacionException("El efectivo recibido no alcanza.");
+        }
+
+        private static string Config(System.Data.IDbConnection cn, System.Data.IDbTransaction tx, string clave, string porDefecto) =>
+            cn.QueryFirstOrDefault<string>("SELECT VALOR FROM CONFIGURACION WHERE CLAVE = @clave", new { clave }, tx) ?? porDefecto;
+    }
+}

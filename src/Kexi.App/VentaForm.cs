@@ -1,0 +1,488 @@
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.Linq;
+using System.Text.RegularExpressions;
+using System.Windows.Forms;
+using Kexi.Core;
+using Kexi.Data;
+
+namespace Kexi.App
+{
+    /// <summary>
+    /// Punto de venta. Escanear = agregar; "3*código" = agregar 3. Todo se puede hacer con el teclado.
+    /// </summary>
+    internal class VentaForm : Form
+    {
+        private const int ColCantidad = 1, ColDescuento = 3, ColTotal = 4;
+        private static readonly Font FuenteTotal = new Font("Segoe UI", 30f, FontStyle.Bold);
+
+        private readonly SesionCaja _sesion;
+        private readonly TextBox _txtEscanear = new TextBox { MaxLength = 150, Dock = DockStyle.Fill, Font = new Font("Segoe UI", 15f) };
+        private readonly DataGridView _grilla = Ui.Grilla();
+        private readonly Label _lblAviso = new Label { Dock = DockStyle.Bottom, Height = 34, TextAlign = ContentAlignment.MiddleLeft, Font = Estilo.Negrita, Padding = new Padding(8, 0, 0, 0) };
+        private readonly Label _lblTotal = new Label { Dock = DockStyle.Top, Height = 80, Font = FuenteTotal, ForeColor = Estilo.Primario, TextAlign = ContentAlignment.MiddleRight };
+        private readonly Label _lblDetalle = new Label { Dock = DockStyle.Top, Height = 90, ForeColor = Estilo.TextoSuave, TextAlign = ContentAlignment.TopRight };
+        private readonly Dictionary<int, decimal> _stock = new Dictionary<int, decimal>();
+
+        // Descuento general: en pesos, o en porcentaje (se recalcula si cambia la venta)
+        private long _descuentoMonto;
+        private decimal _descuentoPorcentaje;
+
+        public VentaForm(SesionCaja sesion)
+        {
+            _sesion = sesion;
+            Text = $"Punto de venta - {sesion.EquipoNombre} - {sesion.UsuarioNombre}";
+            Font = Estilo.Normal;
+            WindowState = FormWindowState.Maximized;
+            StartPosition = FormStartPosition.CenterParent;
+            Size = new Size(1100, 700);
+            MinimumSize = new Size(900, 560);
+            ShowInTaskbar = false;
+            BackColor = Estilo.Fondo;
+
+            // ---- Derecha: total y botones ----
+            var derecha = new Panel { Dock = DockStyle.Right, Width = 310, Padding = new Padding(14), BackColor = Color.White };
+            var btnCobrar = BotonLateral("COBRAR (F12)", 64);
+            btnCobrar.BackColor = Estilo.Ok;
+            btnCobrar.ForeColor = Color.White;
+            btnCobrar.FlatStyle = FlatStyle.Flat;
+            btnCobrar.Font = new Font("Segoe UI", 15f, FontStyle.Bold);
+            var btnDescuento = BotonLateral("Descuento general (F5)", 40);
+            var btnBuscar = BotonLateral("Buscar producto (F4)", 40);
+            var btnQuitar = BotonLateral("Quitar producto (Supr)", 40);
+            var btnSalir = BotonLateral("Salir (Esc)", 40);
+            // Dock.Top apila al revés: el último agregado queda arriba
+            foreach (var c in new Control[] { btnSalir, btnQuitar, btnBuscar, btnDescuento, btnCobrar, _lblDetalle, _lblTotal,
+                new Label { Text = "TOTAL", Dock = DockStyle.Top, Height = 26, ForeColor = Estilo.TextoSuave, TextAlign = ContentAlignment.BottomRight } })
+            {
+                derecha.Controls.Add(c);
+                if (c is Button) derecha.Controls.Add(new Panel { Dock = DockStyle.Top, Height = 8 });
+            }
+            // Versión en la esquina inferior derecha
+            derecha.Controls.Add(new Label { Text = VersionApp.Texto, Dock = DockStyle.Bottom, Height = 22, ForeColor = Estilo.TextoSuave, TextAlign = ContentAlignment.BottomRight });
+
+            // ---- Izquierda: escaneo y lista ----
+            var arriba = new Panel { Dock = DockStyle.Top, Height = 78, Padding = new Padding(12, 8, 12, 6) };
+            arriba.Controls.Add(_txtEscanear);
+            arriba.Controls.Add(new Label
+            {
+                Dock = DockStyle.Top, Height = 24, ForeColor = Estilo.TextoSuave,
+                Text = "Escanee o escriba el nombre y presione Enter.  Para llevar varios: 3*código"
+            });
+
+            _grilla.ReadOnly = false;
+            _grilla.SelectionMode = DataGridViewSelectionMode.CellSelect;
+            _grilla.EditMode = DataGridViewEditMode.EditOnKeystrokeOrF2;
+            _grilla.AlternatingRowsDefaultCellStyle.BackColor = Color.Empty; // que se vea el amarillo en todas las filas
+            _grilla.RowTemplate.Height = 34;
+            _grilla.DefaultCellStyle.Font = Estilo.Subtitulo;
+            foreach (var (titulo, peso, editable) in new[] { ("Producto", 300f, false), ("Cantidad", 80f, true), ("Precio", 90f, false), ("Descuento", 90f, true), ("Total", 100f, false) })
+            {
+                var c = new DataGridViewTextBoxColumn { HeaderText = titulo, FillWeight = peso, ReadOnly = !editable, SortMode = DataGridViewColumnSortMode.NotSortable, MaxInputLength = 20 };
+                if (titulo != "Producto") c.DefaultCellStyle.Alignment = DataGridViewContentAlignment.MiddleRight;
+                if (editable) c.DefaultCellStyle.BackColor = Color.FromArgb(255, 252, 230);
+                _grilla.Columns.Add(c);
+            }
+            var centro = new Panel { Dock = DockStyle.Fill, Padding = new Padding(12, 0, 12, 0) };
+            centro.Controls.Add(_grilla);
+            centro.Controls.Add(_lblAviso);
+            Controls.Add(centro);
+            Controls.Add(arriba);
+            Controls.Add(derecha);
+
+            btnCobrar.Click += (s, e) => Cobrar();
+            btnDescuento.Click += (s, e) => PedirDescuento();
+            btnBuscar.Click += (s, e) => BuscarEnLista(_txtEscanear.Text, 1);
+            btnQuitar.Click += (s, e) => Quitar();
+            btnSalir.Click += (s, e) => Close();
+            _grilla.CellEndEdit += (s, e) => CeldaEditada(e.RowIndex, e.ColumnIndex);
+            FormClosing += (s, e) =>
+            {
+                if (_grilla.Rows.Count > 0 && !Ui.Confirmar(this, "Hay una venta sin cobrar. ¿Salir y perderla?")) e.Cancel = true;
+            };
+            Shown += (s, e) => _txtEscanear.Focus();
+            Refrescar();
+        }
+
+        private static Button BotonLateral(string texto, int alto) =>
+            new Button { Text = texto, Dock = DockStyle.Top, Height = alto, TabStop = false };
+
+        private IEnumerable<LineaVenta> Lineas => _grilla.Rows.Cast<DataGridViewRow>().Select(r => (LineaVenta)r.Tag);
+
+        // ---------------- Teclado ----------------
+        protected override bool ProcessCmdKey(ref Message msg, Keys tecla)
+        {
+            switch (tecla)
+            {
+                case Keys.F12: Cobrar(); return true;
+                case Keys.F4: BuscarEnLista(_txtEscanear.Text, 1); return true;
+                case Keys.F5: PedirDescuento(); return true;
+                case Keys.Enter when _txtEscanear.Focused: AgregarDesdeTexto(); return true;
+                case Keys.Enter when _grilla.ContainsFocus:
+                    _grilla.EndEdit();
+                    _txtEscanear.Focus();
+                    return true;
+                case Keys.Down when _txtEscanear.Focused && _grilla.Rows.Count > 0:
+                    _grilla.CurrentCell = _grilla.Rows[_grilla.Rows.Count - 1].Cells[ColCantidad];
+                    _grilla.Focus();
+                    return true;
+                case Keys.Delete when _grilla.Focused && !_grilla.IsCurrentCellInEditMode: Quitar(); return true;
+                case Keys.Escape when !_grilla.IsCurrentCellInEditMode: Close(); return true;
+            }
+            return base.ProcessCmdKey(ref msg, tecla);
+        }
+
+        // ---------------- Agregar productos ----------------
+        private void AgregarDesdeTexto()
+        {
+            var texto = _txtEscanear.Text.Trim();
+            if (texto.Length == 0) return;
+            decimal veces = 1;
+            var m = Regex.Match(texto, @"^(\d{1,6}(?:[.,]\d{1,3})?)\s*\*\s*(.+)$");
+            if (m.Success)
+            {
+                Ui.LeerDecimal(m.Groups[1].Value, out veces);
+                texto = m.Groups[2].Value;
+                if (veces <= 0) { Avisar("La cantidad debe ser mayor que 0.", true); return; }
+            }
+
+            Producto p = null;
+            ProductoCodigo c = null;
+            if (!Ui.Intentar(this, () => p = ProductoRepo.BuscarPorCodigo(texto, out c))) return;
+            if (p != null) Agregar(p, c, veces, pesoIndicado: m.Success);
+            else BuscarEnLista(texto, veces);
+        }
+
+        private void BuscarEnLista(string texto, decimal veces)
+        {
+            using (var f = new SelectorProductoForm(texto))
+                if (f.ShowDialog(this) == DialogResult.OK) Agregar(f.Elegido, null, veces, pesoIndicado: false);
+                else { _txtEscanear.Focus(); _txtEscanear.SelectAll(); }
+        }
+
+        /// <param name="codigo">Código escaneado (puede ser de un pack); null si se eligió de la lista.</param>
+        private void Agregar(Producto p, ProductoCodigo codigo, decimal veces, bool pesoIndicado)
+        {
+            _txtEscanear.Clear();
+            _txtEscanear.Focus();
+            decimal factor = p.EsPeso ? 1 : codigo?.Factor ?? 1;
+            // Pack con precio propio; si no lo tiene, vale lo mismo que sus unidades sueltas
+            long precio = factor != 1
+                ? codigo.PrecioPack ?? (long)Math.Round(p.PrecioVenta * factor, 0, MidpointRounding.AwayFromZero)
+                : p.PrecioVenta;
+            if (precio <= 0) { Avisar($"\"{p.Nombre}\" no tiene precio de venta. Pida que lo agreguen en Productos.", true); return; }
+            if (!p.EsPeso && veces != Math.Floor(veces)) { Avisar($"\"{p.Nombre}\" se vende por unidad: use un número entero.", true); return; }
+            _stock[p.Id] = p.Stock;
+
+            // Lo mismo otra vez suma a la línea; a granel, cada pesada va en su propia línea
+            var fila = p.EsPeso ? null : _grilla.Rows.Cast<DataGridViewRow>().FirstOrDefault(r =>
+            {
+                var x = (LineaVenta)r.Tag;
+                return x.ProductoId == p.Id && x.Factor == factor && x.PrecioUnitario == precio;
+            });
+            if (fila == null)
+            {
+                var nombre = p.Nombre;
+                if (factor != 1)
+                {
+                    var pack = $" ({(string.IsNullOrWhiteSpace(codigo.Descripcion) ? "pack" : codigo.Descripcion)} x{factor:0.###})";
+                    if (pack.Length > 80) pack = $" (pack x{factor:0.###})";
+                    nombre = (nombre.Length + pack.Length > 150 ? nombre.Substring(0, 150 - pack.Length) : nombre) + pack;
+                }
+                fila = _grilla.Rows[_grilla.Rows.Add()];
+                fila.Tag = new LineaVenta { ProductoId = p.Id, Descripcion = nombre, Factor = factor, PrecioUnitario = precio, AfectoIva = p.AfectoIva, EsPeso = p.EsPeso };
+            }
+
+            var l = (LineaVenta)fila.Tag;
+            bool pedirPeso = p.EsPeso && !pesoIndicado;
+            if (!pedirPeso)
+            {
+                if (l.Cantidad + veces > InventarioRepo.CantidadMaxima) { Avisar("La cantidad es demasiado grande.", true); return; }
+                l.Cantidad += veces;
+            }
+            PintarFila(fila);
+            _grilla.CurrentCell = fila.Cells[ColCantidad];
+            Refrescar();
+            if (pedirPeso)
+            {
+                Avisar($"Escriba los kilos de \"{p.Nombre}\" y presione Enter (ejemplo: 0,350).", false);
+                _grilla.Focus();
+                _grilla.BeginEdit(true);
+            }
+            else AvisarStock(l);
+        }
+
+        // ---------------- Editar ----------------
+        private void CeldaEditada(int filaIdx, int col)
+        {
+            if (filaIdx < 0 || filaIdx >= _grilla.Rows.Count) return;
+            var fila = _grilla.Rows[filaIdx];
+            var l = (LineaVenta)fila.Tag;
+            var texto = (fila.Cells[col].Value?.ToString() ?? "").Trim();
+            Avisar("", false);
+
+            if (col == ColCantidad)
+            {
+                texto = texto.Replace("kg", "").Trim();
+                if (!Ui.LeerDecimal(texto, out var c) || c <= 0) Avisar("Escriba una cantidad mayor que 0. Para sacar el producto use Supr.", true);
+                else if (c > InventarioRepo.CantidadMaxima) Avisar("La cantidad es demasiado grande. ¿Se escaneó un código en esa casilla?", true);
+                else if (!l.EsPeso && c != Math.Floor(c)) Avisar("Este producto se vende por unidad: use un número entero.", true);
+                else if (c != Math.Round(c, 3)) Avisar("Use como máximo 3 decimales (gramos).", true);
+                else
+                {
+                    l.Cantidad = c;
+                    if (l.Descuento > l.Bruto) l.Descuento = 0;
+                    AvisarStock(l);
+                }
+            }
+            else if (col == ColDescuento)
+            {
+                if (texto.Length == 0) l.Descuento = 0;
+                else if (LeerDescuento(texto, l.Bruto, out var monto, out _)) l.Descuento = monto;
+                else Avisar("Descuento no válido. Use pesos (500) o porcentaje (10%), sin superar el total de la línea.", true);
+            }
+            PintarFila(fila);
+            Refrescar();
+        }
+
+        /// <summary>Lee "500" (pesos) o "10%" y lo convierte a pesos. Falla si supera la base.</summary>
+        private static bool LeerDescuento(string texto, long sobre, out long monto, out decimal porcentaje)
+        {
+            monto = 0;
+            porcentaje = 0;
+            texto = (texto ?? "").Trim();
+            if (texto.EndsWith("%"))
+            {
+                if (!Ui.LeerDecimal(texto.TrimEnd('%'), out porcentaje) || porcentaje > 100) return false;
+                monto = (long)Math.Round(sobre * porcentaje / 100m, 0, MidpointRounding.AwayFromZero);
+                return true;
+            }
+            return Ui.LeerPesos(texto, out monto) && monto <= sobre;
+        }
+
+        private void PedirDescuento()
+        {
+            _grilla.EndEdit();
+            if (_grilla.Rows.Count == 0) { Avisar("Primero agregue productos.", true); return; }
+            long subtotal = Lineas.Sum(l => l.Total);
+            using (var f = new Form())
+            {
+                Ui.EstiloDialogo(f, "Descuento general", 420, 170);
+                var t = Ui.Tabla(120);
+                var txt = Ui.Campo(t, "Descuento:", Ui.Texto(12));
+                txt.Text = _descuentoPorcentaje > 0 ? _descuentoPorcentaje.ToString("0.##") + "%" : _descuentoMonto > 0 ? _descuentoMonto.ToString() : "";
+                Ui.Completo(t, new Label { Text = "En pesos (500) o en porcentaje (10%). Vacío = sin descuento.", ForeColor = Estilo.TextoSuave, AutoSize = true });
+                var ok = Ui.Boton("Aceptar");
+                var cancelar = Ui.Boton("Cancelar");
+                cancelar.DialogResult = DialogResult.Cancel;
+                f.Controls.Add(t);
+                f.Controls.Add(Ui.BarraBotones(ok, cancelar));
+                f.AcceptButton = ok;
+                f.CancelButton = cancelar;
+                ok.Click += (s, e) =>
+                {
+                    long monto = 0;
+                    decimal pct = 0;
+                    if (txt.Text.Trim().Length > 0 && !LeerDescuento(txt.Text, subtotal, out monto, out pct))
+                    {
+                        Ui.Aviso(f, "Descuento no válido. Escriba pesos (500) o porcentaje (10%), sin superar el total.");
+                        return;
+                    }
+                    _descuentoPorcentaje = pct;
+                    _descuentoMonto = pct > 0 ? 0 : monto;
+                    f.DialogResult = DialogResult.OK;
+                };
+                f.ShowDialog(this);
+            }
+            Refrescar();
+            _txtEscanear.Focus();
+        }
+
+        private void Quitar()
+        {
+            if (_grilla.CurrentRow != null) _grilla.Rows.Remove(_grilla.CurrentRow);
+            Avisar("", false);
+            Refrescar();
+            _txtEscanear.Focus();
+        }
+
+        // ---------------- Mostrar ----------------
+        private void PintarFila(DataGridViewRow fila)
+        {
+            var l = (LineaVenta)fila.Tag;
+            fila.SetValues(l.Descripcion, l.Cantidad == 0 ? "" : l.EsPeso ? l.Cantidad.ToString("0.000") + " kg" : l.Cantidad.ToString("0"),
+                Clp.Formatear(l.PrecioUnitario), l.Descuento > 0 ? Clp.Formatear(l.Descuento) : "", Clp.Formatear(l.Total));
+        }
+
+        private long DescuentoGeneral(long subtotal) => _descuentoPorcentaje > 0
+            ? (long)Math.Round(subtotal * _descuentoPorcentaje / 100m, 0, MidpointRounding.AwayFromZero)
+            : Math.Min(_descuentoMonto, subtotal);
+
+        private void Refrescar()
+        {
+            long subtotal = Lineas.Sum(l => l.Total), desc = DescuentoGeneral(subtotal);
+            _lblTotal.Text = Clp.Formatear(subtotal - desc);
+            _lblDetalle.Text = $"{_grilla.Rows.Count} producto(s)" +
+                (desc > 0 ? $"\nSubtotal: {Clp.Formatear(subtotal)}\nDescuento{(_descuentoPorcentaje > 0 ? $" {_descuentoPorcentaje:0.##}%" : "")}: {Clp.Formatear(-desc)}" : "");
+        }
+
+        private void Avisar(string texto, bool error)
+        {
+            _lblAviso.Text = texto;
+            _lblAviso.ForeColor = error ? Estilo.Error : Estilo.Primario;
+            if (error) System.Media.SystemSounds.Exclamation.Play();
+        }
+
+        private void AvisarStock(LineaVenta l)
+        {
+            var pedido = Lineas.Where(x => x.ProductoId == l.ProductoId).Sum(x => x.UnidadesStock);
+            if (_stock.TryGetValue(l.ProductoId, out var hay) && pedido > hay)
+                Avisar($"Stock insuficiente de \"{l.Descripcion}\": quedan {hay:0.###}.", true);
+            else Avisar("", false);
+        }
+
+        // ---------------- Cobrar ----------------
+        private void Cobrar()
+        {
+            _grilla.EndEdit();
+            if (_grilla.Rows.Count == 0) { Avisar("Primero agregue productos.", true); _txtEscanear.Focus(); return; }
+            var sinCantidad = _grilla.Rows.Cast<DataGridViewRow>().FirstOrDefault(r => ((LineaVenta)r.Tag).Cantidad <= 0);
+            if (sinCantidad != null)
+            {
+                _grilla.CurrentCell = sinCantidad.Cells[ColCantidad];
+                _grilla.Focus();
+                Avisar($"Falta la cantidad de \"{((LineaVenta)sinCantidad.Tag).Descripcion}\".", true);
+                return;
+            }
+            var lineas = Lineas.ToList();
+            long subtotal = lineas.Sum(l => l.Total);
+            var venta = new Venta { SesionCajaId = _sesion.Id, Lineas = lineas, Descuento = DescuentoGeneral(subtotal) };
+            if (subtotal - venta.Descuento <= 0) { Avisar("El total debe ser mayor que $0.", true); return; }
+
+            using (var f = new CobroForm(venta))
+                if (f.ShowDialog(this) != DialogResult.OK) { _txtEscanear.Focus(); return; }
+
+            // La venta ya quedó guardada: limpiar antes de mostrar el comprobante
+            _grilla.Rows.Clear();
+            _stock.Clear();
+            _descuentoMonto = 0;
+            _descuentoPorcentaje = 0;
+            Avisar("", false);
+            Refrescar();
+
+            Venta completa = null;
+            DatosNegocio negocio = null;
+            if (Ui.Intentar(this, () => { completa = VentaRepo.Obtener(venta.Id); negocio = ConfigNegocio.Datos(); }) && completa != null)
+                using (var f = new ComprobanteForm(completa, negocio, recienVendida: true)) f.ShowDialog(this);
+            else Ui.Info(this, $"La venta N° {venta.Folio} quedó guardada. Puede ver el comprobante en Ventas realizadas.");
+            _txtEscanear.Focus();
+        }
+    }
+
+    /// <summary>Cobro con uno o varios medios de pago. Calcula el redondeo del efectivo y el vuelto.</summary>
+    internal class CobroForm : Form
+    {
+        private readonly Venta _venta;
+        private readonly long _total;
+        private readonly TextBox _efectivo = Ui.TextoPesos(), _debito = Ui.TextoPesos(), _credito = Ui.TextoPesos(), _transferencia = Ui.TextoPesos();
+        private readonly Label _lblResultado = new Label { Height = 78, Font = new Font("Segoe UI", 15f, FontStyle.Bold), TextAlign = ContentAlignment.MiddleCenter };
+        private readonly Button _btnOk = Ui.Boton("Confirmar (Enter)", 160);
+
+        public CobroForm(Venta venta)
+        {
+            _venta = venta;
+            _total = venta.Lineas.Sum(l => l.Total) - venta.Descuento;
+            Ui.EstiloDialogo(this, "Cobrar", 520, 460);
+
+            var t = Ui.Tabla(190);
+            Ui.Completo(t, new Label { Text = Clp.Formatear(_total), Font = new Font("Segoe UI", 28f, FontStyle.Bold), ForeColor = Estilo.Primario, Height = 64, TextAlign = ContentAlignment.MiddleCenter });
+            var fuente = new Font("Segoe UI", 13f);
+            foreach (var (etiqueta, txt) in new[] { ("Efectivo recibido (F1):", _efectivo), ("Débito (F2):", _debito), ("Crédito (F3):", _credito), ("Transferencia (F4):", _transferencia) })
+            {
+                txt.Font = fuente;
+                Ui.Campo(t, etiqueta, txt);
+                txt.TextChanged += (s, e) => Calcular(out _);
+                txt.Enter += (s, e) => BeginInvoke((Action)txt.SelectAll);
+            }
+            var billetes = new FlowLayoutPanel { AutoSize = true, WrapContents = false };
+            var exacto = Ui.Boton("Exacto", 76);
+            exacto.Click += (s, e) => Poner(_efectivo, AEfectivo());
+            billetes.Controls.Add(exacto);
+            foreach (var b in new long[] { 5000, 10000, 20000 })
+            {
+                var btn = Ui.Boton(Clp.Formatear(b), 84);
+                btn.Click += (s, e) => Poner(_efectivo, b);
+                billetes.Controls.Add(btn);
+            }
+            Ui.Completo(t, billetes).Margin = new Padding(116, 2, 0, 2);
+            Ui.Completo(t, _lblResultado);
+
+            var btnCancelar = Ui.Boton("Volver (Esc)");
+            btnCancelar.DialogResult = DialogResult.Cancel;
+            Controls.Add(t);
+            Controls.Add(Ui.BarraBotones(_btnOk, btnCancelar));
+            AcceptButton = _btnOk;
+            CancelButton = btnCancelar;
+            _btnOk.Click += (s, e) => Confirmar();
+            Shown += (s, e) => _efectivo.Focus();
+            Calcular(out _);
+        }
+
+        private static long Valor(TextBox t) => Ui.LeerPesos(t.Text, out var v) ? v : 0;
+        private long Otros => Valor(_debito) + Valor(_credito) + Valor(_transferencia);
+        private long AEfectivo() => Math.Max(0, Clp.RedondearEfectivo(_total - Otros));
+
+        private static void Poner(TextBox t, long monto)
+        {
+            t.Text = monto.ToString();
+            t.Focus();
+        }
+
+        /// <summary>F1 a F4: pagar todo con ese medio (en efectivo, el monto exacto redondeado).</summary>
+        protected override bool ProcessCmdKey(ref Message msg, Keys tecla)
+        {
+            var destino = tecla == Keys.F1 ? _efectivo : tecla == Keys.F2 ? _debito : tecla == Keys.F3 ? _credito : tecla == Keys.F4 ? _transferencia : null;
+            if (destino == null) return base.ProcessCmdKey(ref msg, tecla);
+            foreach (var t in new[] { _efectivo, _debito, _credito, _transferencia }) if (t != destino) t.Clear();
+            Poner(destino, destino == _efectivo ? AEfectivo() : _total);
+            return true;
+        }
+
+        /// <summary>Muestra el vuelto o lo que falta. Devuelve true, con los pagos armados, si ya se puede confirmar.</summary>
+        private bool Calcular(out List<PagoVenta> pagos)
+        {
+            pagos = new List<PagoVenta>();
+            long otros = Otros, recibido = Valor(_efectivo), aPagar = AEfectivo();
+            string texto;
+            bool ok = false;
+            if (otros > _total) texto = "Tarjeta o transferencia superan\nel total por " + Clp.Formatear(otros - _total);
+            else if (recibido > 0 && aPagar == 0) texto = "Ya está pagado: borre el efectivo";
+            else if (recibido < aPagar) texto = "Falta " + Clp.Formatear(aPagar - recibido) + (aPagar != _total - otros ? "\n(en efectivo, redondeado a $10)" : "");
+            else
+            {
+                ok = true;
+                texto = recibido > aPagar ? "Vuelto " + Clp.Formatear(recibido - aPagar) : "Pago exacto";
+                if (aPagar > 0) pagos.Add(new PagoVenta { MedioPago = MediosPago.Efectivo, Monto = aPagar, Recibido = recibido });
+                foreach (var (medio, txt) in new[] { (MediosPago.Debito, _debito), (MediosPago.Credito, _credito), (MediosPago.Transferencia, _transferencia) })
+                    if (Valor(txt) > 0) pagos.Add(new PagoVenta { MedioPago = medio, Monto = Valor(txt) });
+            }
+            _lblResultado.Text = texto;
+            _lblResultado.ForeColor = ok ? Estilo.Ok : Estilo.Error;
+            _btnOk.Enabled = ok;
+            return ok;
+        }
+
+        private void Confirmar()
+        {
+            if (!Calcular(out var pagos)) return;
+            // Un "vuelto" enorme casi siempre es un código escaneado en la casilla del efectivo
+            long recibido = Valor(_efectivo);
+            if (recibido > _total + 100_000 && !Ui.Confirmar(this, $"¿Seguro que recibió {Clp.Formatear(recibido)} en efectivo?")) return;
+            _venta.Pagos = pagos;
+            _btnOk.Enabled = false; // evita cobrar dos veces con doble Enter
+            if (Ui.Intentar(this, () => VentaRepo.Registrar(_venta, Sesion.Usuario.Id))) DialogResult = DialogResult.OK;
+            else _btnOk.Enabled = true;
+        }
+    }
+}

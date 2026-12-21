@@ -1,0 +1,106 @@
+using System;
+using System.Threading;
+using System.Windows.Forms;
+using Kexi.Core;
+using Kexi.Data;
+
+namespace Kexi.App
+{
+    internal static class Program
+    {
+        [STAThread]
+        private static void Main()
+        {
+            Application.EnableVisualStyles();
+            Application.SetCompatibleTextRenderingDefault(false);
+            Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
+            Application.ThreadException += (s, e) => MostrarError(e.Exception);
+            AppDomain.CurrentDomain.UnhandledException += (s, e) => MostrarError(e.ExceptionObject as Exception);
+
+            // Solo una instancia de Kexi abierta por equipo
+            using (var mutex = new Mutex(true, "Kexi_Instancia_Unica", out bool esPrimera))
+            {
+                if (!esPrimera)
+                {
+                    MessageBox.Show("Kexi ya está abierto en este equipo.", "Kexi",
+                        MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    return;
+                }
+
+                var cfg = ConfigEquipo.Cargar();
+                if (!ConfigEquipo.Existe || string.IsNullOrEmpty(cfg.Clave))
+                {
+                    using (var f = new ConfigForm(cfg))
+                        if (f.ShowDialog() != DialogResult.OK) return;
+                    cfg = ConfigEquipo.Cargar();
+                }
+
+                if (!Conectar(ref cfg)) return;
+                ConfigEquipo.Actual = cfg;
+
+                // Login → ventana principal. "Cerrar sesión" vuelve al login; "Salir" cierra Kexi.
+                while (true)
+                {
+                    string negocio;
+                    try { negocio = ConfigNegocio.Obtener("NEGOCIO_NOMBRE", "Mi Negocio"); }
+                    catch { negocio = ""; }
+
+                    using (var login = new LoginForm(negocio))
+                    {
+                        if (login.ShowDialog() != DialogResult.OK) return;
+                        Sesion.Usuario = login.UsuarioIngresado;
+                    }
+
+                    var principal = new MainForm(cfg);
+                    Application.Run(principal);
+                    Sesion.Usuario = null;
+                    if (!principal.CerrarSesionSolicitada) return;
+                }
+            }
+        }
+
+        /// <summary>Conecta con la BD y la actualiza. Si falla, ofrece reintentar o cambiar la configuración.</summary>
+        private static bool Conectar(ref ConfigEquipo cfg)
+        {
+            while (true)
+            {
+                Db.Configurar(cfg);
+                var error = Db.ProbarConexion(cfg);
+                if (error == null)
+                {
+                    try
+                    {
+                        Migrador.Ejecutar(permitirCambios: cfg.Modo == ModoEquipo.Caja);
+                        return true;
+                    }
+                    catch (Exception ex)
+                    {
+                        error = ex.Message;
+                    }
+                }
+
+                var lugar = cfg.Modo == ModoEquipo.Caja
+                    ? "la base de datos de este equipo (Caja principal)"
+                    : $"la Caja principal ({cfg.Servidor})";
+                var r = MessageBox.Show(
+                    $"No se pudo conectar con {lugar}.\n\nDetalle: {error}\n\n" +
+                    "• Reintentar: vuelve a probar.\n• Ignorar: abre la configuración de conexión.\n• Anular: cierra Kexi.",
+                    "Kexi - Sin conexión", MessageBoxButtons.AbortRetryIgnore, MessageBoxIcon.Warning);
+
+                if (r == DialogResult.Abort) return false;
+                if (r == DialogResult.Ignore)
+                {
+                    using (var f = new ConfigForm(cfg))
+                        if (f.ShowDialog() == DialogResult.OK) cfg = ConfigEquipo.Cargar();
+                }
+            }
+        }
+
+        private static void MostrarError(Exception ex)
+        {
+            if (ex == null) return;
+            MessageBox.Show("Ocurrió un error inesperado:\n\n" + ex.Message, "Kexi",
+                MessageBoxButtons.OK, MessageBoxIcon.Error);
+        }
+    }
+}

@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Acceso a la base de datos Firebird y migraciones del esquema -->
+  <ItemGroup>
+    <ProjectReference Include="..\Kexi.Core\Kexi.Core.csproj" />
+    <PackageReference Include="FirebirdSql.Data.FirebirdClient" Version="10.3.2" />
+    <!-- Dapper: convierte filas de la BD en objetos C#, casi tan rápido como hacerlo a mano -->
+    <PackageReference Include="Dapper" Version="2.1.35" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- Los scripts SQL van dentro del .dll para que la app cree/actualice la BD sola -->
+    <EmbeddedResource Include="Scripts\*.sql" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,122 @@
+using System;
+using System.Data;
+using Dapper;
+using Kexi.Core;
+
+namespace Kexi.Data
+{
+    public static class CajaRepo
+    {
+        public const long MontoMaximo = 999_999_999;
+
+        /// <summary>Caja abierta en este equipo, o null.</summary>
+        public static SesionCaja Abierta(string equipo)
+        {
+            using (var cn = Db.Abrir())
+                return cn.QueryFirstOrDefault<SesionCaja>(
+                    "SELECT s.ID, s.USUARIO_ID, u.NOMBRE AS USUARIO_NOMBRE, e.NOMBRE AS EQUIPO_NOMBRE, s.ABIERTA_EN, s.MONTO_INICIAL " +
+                    "FROM SESIONES_CAJA s JOIN EQUIPOS e ON e.ID = s.EQUIPO_ID JOIN USUARIOS u ON u.ID = s.USUARIO_ID " +
+                    "WHERE e.NOMBRE = @e AND s.CERRADA_EN IS NULL", new { e = Recortar(equipo) });
+        }
+
+        public static SesionCaja Abrir(string equipo, int usuarioId, long montoInicial)
+        {
+            ValidarMonto(montoInicial, permiteCero: true);
+            equipo = Recortar(equipo);
+            Db.EnTransaccion((cn, tx) =>
+            {
+                var equipoId = cn.QueryFirstOrDefault<int?>("SELECT ID FROM EQUIPOS WHERE NOMBRE = @equipo", new { equipo }, tx)
+                    ?? cn.ExecuteScalar<int>("INSERT INTO EQUIPOS (NOMBRE) VALUES (@equipo) RETURNING ID", new { equipo }, tx);
+                if (cn.ExecuteScalar<int>("SELECT COUNT(*) FROM SESIONES_CAJA WHERE EQUIPO_ID = @equipoId AND CERRADA_EN IS NULL", new { equipoId }, tx) > 0)
+                    throw new ValidacionException("La caja de este equipo ya está abierta.");
+                cn.Execute("INSERT INTO SESIONES_CAJA (EQUIPO_ID, USUARIO_ID, MONTO_INICIAL) VALUES (@equipoId, @usuarioId, @montoInicial)",
+                    new { equipoId, usuarioId, montoInicial }, tx);
+            });
+            return Abierta(equipo);
+        }
+
+        public static ResumenCaja Resumen(int sesionId)
+        {
+            using (var cn = Db.Abrir()) return Resumen(cn, null, sesionId);
+        }
+
+        private static ResumenCaja Resumen(IDbConnection cn, IDbTransaction tx, int sesionId)
+        {
+            var r = cn.QueryFirst<ResumenCaja>(
+                "SELECT s.MONTO_INICIAL, " +
+                "(SELECT COUNT(*) FROM VENTAS v WHERE v.SESION_CAJA_ID = s.ID) AS CANTIDAD_VENTAS, " +
+                "COALESCE((SELECT SUM(m.MONTO) FROM CAJA_MOVIMIENTOS m WHERE m.SESION_CAJA_ID = s.ID AND m.TIPO = 'INGRESO'), 0) AS INGRESOS, " +
+                "COALESCE((SELECT SUM(m.MONTO) FROM CAJA_MOVIMIENTOS m WHERE m.SESION_CAJA_ID = s.ID AND m.TIPO = 'RETIRO'), 0) AS RETIROS " +
+                "FROM SESIONES_CAJA s WHERE s.ID = @sesionId", new { sesionId }, tx);
+            foreach (var p in cn.Query<PagoVenta>(
+                "SELECT p.MEDIO_PAGO, SUM(p.MONTO) AS MONTO FROM VENTA_PAGOS p JOIN VENTAS v ON v.ID = p.VENTA_ID " +
+                "WHERE v.SESION_CAJA_ID = @sesionId GROUP BY p.MEDIO_PAGO", new { sesionId }, tx))
+            {
+                switch (p.MedioPago)
+                {
+                    case MediosPago.Efectivo: r.Efectivo = p.Monto; break;
+                    case MediosPago.Debito: r.Debito = p.Monto; break;
+                    case MediosPago.Credito: r.Credito = p.Monto; break;
+                    case MediosPago.Transferencia: r.Transferencia = p.Monto; break;
+                }
+            }
+            return r;
+        }
+
+        /// <summary>Ingreso o retiro de efectivo que no es una venta (ej: sencillo, pago a un proveedor, depósito).</summary>
+        public static void Movimiento(int sesionId, bool esIngreso, long monto, string motivo, int usuarioId)
+        {
+            ValidarMonto(monto, permiteCero: false);
+            motivo = (motivo ?? "").Trim();
+            if (motivo.Length == 0) throw new ValidacionException("Escriba el motivo.");
+            if (motivo.Length > 200) throw new ValidacionException("El motivo no puede superar 200 caracteres.");
+            Db.EnTransaccion((cn, tx) =>
+            {
+                BloquearAbierta(cn, tx, sesionId);
+                if (!esIngreso)
+                {
+                    var hay = Resumen(cn, tx, sesionId).EfectivoEsperado;
+                    if (monto > hay) throw new ValidacionException($"En la caja solo hay {Clp.Formatear(hay)} en efectivo.");
+                }
+                cn.Execute("INSERT INTO CAJA_MOVIMIENTOS (SESION_CAJA_ID, TIPO, MONTO, MOTIVO, USUARIO_ID) VALUES (@sesionId, @tipo, @monto, @motivo, @usuarioId)",
+                    new { sesionId, tipo = esIngreso ? "INGRESO" : "RETIRO", monto, motivo, usuarioId }, tx);
+            });
+        }
+
+        public static void Cerrar(int sesionId, long efectivoContado, string observacion, Usuario quien)
+        {
+            ValidarMonto(efectivoContado, permiteCero: true);
+            observacion = string.IsNullOrWhiteSpace(observacion) ? null : observacion.Trim();
+            if (observacion?.Length > 300) throw new ValidacionException("La observación no puede superar 300 caracteres.");
+            Db.EnTransaccion((cn, tx) =>
+            {
+                if (BloquearAbierta(cn, tx, sesionId) != quien.Id && !quien.EsAdmin)
+                    throw new ValidacionException("Solo quien abrió la caja o un administrador puede cerrarla.");
+                cn.Execute("UPDATE SESIONES_CAJA SET CERRADA_EN = CURRENT_TIMESTAMP, EFECTIVO_DECLARADO = @efectivoContado, " +
+                           "OBSERVACION = @observacion, CERRADA_POR_ID = @u WHERE ID = @sesionId",
+                    new { efectivoContado, observacion, u = quien.Id, sesionId }, tx);
+            });
+        }
+
+        /// <summary>Bloquea la caja mientras dura la transacción y devuelve el usuario que la abrió. Falla si ya se cerró.</summary>
+        internal static int BloquearAbierta(IDbConnection cn, IDbTransaction tx, int sesionId)
+        {
+            var s = cn.QueryFirstOrDefault<SesionCaja>(
+                "SELECT ID, USUARIO_ID FROM SESIONES_CAJA WHERE ID = @sesionId AND CERRADA_EN IS NULL FOR UPDATE WITH LOCK", new { sesionId }, tx);
+            if (s == null) throw new ValidacionException("La caja está cerrada. Ábrala para continuar.");
+            return s.UsuarioId;
+        }
+
+        private static void ValidarMonto(long monto, bool permiteCero)
+        {
+            if (monto < 0 || (monto == 0 && !permiteCero)) throw new ValidacionException("Ingrese un monto mayor que $0.");
+            if (monto > MontoMaximo) throw new ValidacionException("El monto es demasiado grande.");
+        }
+
+        private static string Recortar(string equipo)
+        {
+            equipo = (equipo ?? "").Trim();
+            return equipo.Length > 60 ? equipo.Substring(0, 60) : equipo;
+        }
+    }
+}

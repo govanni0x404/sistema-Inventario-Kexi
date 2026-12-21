@@ -1,0 +1,21 @@
+<Project>
+  <!-- Configuración común para todos los proyectos de Kexi -->
+  <PropertyGroup>
+    <!-- Versión del sistema: se muestra en la esquina inferior derecha -->
+    <Version>0.5.0</Version>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+    <Company>Kexi</Company>
+    <Product>Kexi - Inventario y Ventas</Product>
+
+    <!-- .NET Framework 4.8: funciona desde Windows 7 SP1 hasta Windows 11 -->
+    <TargetFramework>net48</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <Nullable>disable</Nullable>
+    <Deterministic>true</Deterministic>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Permite compilar para .NET Framework 4.8 con el SDK moderno de dotnet -->
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
+  </ItemGroup>
+</Project>

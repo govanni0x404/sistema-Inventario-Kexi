@@ -1,0 +1,215 @@
+using System;
+using System.Collections.Generic;
+using System.Data;
+using System.Linq;
+using System.Text;
+using Dapper;
+using Kexi.Core;
+
+namespace Kexi.Data
+{
+    public static class ProductoRepo
+    {
+        private const string Select =
+            "SELECT {0} p.ID, cp.CODIGO_BARRAS, p.NOMBRE, p.CATEGORIA_ID, p.PROVEEDOR_ID, p.TIPO_VENTA, p.COSTO, p.PRECIO_VENTA, " +
+            "p.AFECTO_IVA, p.STOCK, p.STOCK_MINIMO, p.ACTIVO, c.NOMBRE AS CATEGORIA_NOMBRE, pr.NOMBRE AS PROVEEDOR_NOMBRE " +
+            "FROM PRODUCTOS p LEFT JOIN CATEGORIAS c ON c.ID = p.CATEGORIA_ID LEFT JOIN PROVEEDORES pr ON pr.ID = p.PROVEEDOR_ID " +
+            "LEFT JOIN PRODUCTO_CODIGOS cp ON cp.PRODUCTO_ID = p.ID AND cp.ES_PRINCIPAL ";
+
+        /// <summary>
+        /// Busca por código de barras exacto (principal o de pack), o por palabras del nombre
+        /// (ej: "leche ent" encuentra "Leche Entera 1L"). Devuelve como máximo <paramref name="max"/> filas.
+        /// </summary>
+        public static List<Producto> Buscar(string texto, bool incluirInactivos = false, int? categoriaId = null, int max = 300, bool soloStockBajo = false)
+        {
+            var sql = new StringBuilder(string.Format(Select, $"FIRST {Math.Max(1, max)}"));
+            sql.Append("WHERE 1=1 ");
+            var prm = new DynamicParameters();
+            if (!incluirInactivos) sql.Append("AND p.ACTIVO ");
+            if (soloStockBajo) sql.Append("AND p.STOCK_MINIMO > 0 AND p.STOCK <= p.STOCK_MINIMO ");
+            if (categoriaId.HasValue) { sql.Append("AND p.CATEGORIA_ID = @cat "); prm.Add("cat", categoriaId.Value); }
+
+            var t = (texto ?? "").Trim();
+            if (t.Length > 0)
+            {
+                // Firebird rechaza parámetros más largos que la columna: se recorta para no fallar
+                if (t.Length > 150) t = t.Substring(0, 150);
+                var palabras = t.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries).Take(5).ToArray();
+                var condNombre = string.Join(" AND ", palabras.Select((w, i) => $"p.NOMBRE CONTAINING @w{i}"));
+                for (int i = 0; i < palabras.Length; i++) prm.Add($"w{i}", palabras[i]);
+                sql.Append("AND (");
+                if (t.Length <= 30)
+                {
+                    prm.Add("tb", t);
+                    sql.Append("EXISTS (SELECT 1 FROM PRODUCTO_CODIGOS pc WHERE pc.PRODUCTO_ID = p.ID AND pc.CODIGO_BARRAS = @tb) OR ");
+                }
+                sql.Append($"({condNombre})) ");
+            }
+            sql.Append("ORDER BY p.NOMBRE");
+
+            using (var cn = Db.Abrir())
+                return cn.Query<Producto>(sql.ToString(), prm).ToList();
+        }
+
+        public static List<Producto> ListarStockBajo()
+        {
+            using (var cn = Db.Abrir())
+                return cn.Query<Producto>(string.Format(Select, "") +
+                    "WHERE p.ACTIVO AND p.STOCK_MINIMO > 0 AND p.STOCK <= p.STOCK_MINIMO ORDER BY p.NOMBRE").ToList();
+        }
+
+        /// <summary>
+        /// Producto activo que tiene exactamente ese código de barras (o null).
+        /// <paramref name="factor"/>: unidades que representa el código (1 = unidad, 6 = pack de 6).
+        /// </summary>
+        public static Producto BuscarPorCodigo(string codigo, out decimal factor)
+        {
+            var p = BuscarPorCodigo(codigo, out ProductoCodigo c);
+            factor = c?.Factor ?? 1;
+            return p;
+        }
+
+        /// <summary>Igual, pero entrega el código completo (con el precio y la descripción del pack).</summary>
+        public static Producto BuscarPorCodigo(string codigo, out ProductoCodigo c)
+        {
+            c = null;
+            codigo = (codigo ?? "").Trim();
+            if (codigo.Length == 0 || codigo.Length > 30) return null;
+            using (var cn = Db.Abrir())
+            {
+                c = cn.QueryFirstOrDefault<ProductoCodigo>(
+                    "SELECT PRODUCTO_ID, CODIGO_BARRAS, FACTOR, PRECIO_PACK, DESCRIPCION FROM PRODUCTO_CODIGOS WHERE CODIGO_BARRAS = @codigo", new { codigo });
+                if (c == null) return null;
+                var id = c.ProductoId;
+                return cn.QueryFirstOrDefault<Producto>(string.Format(Select, "") + "WHERE p.ID = @id AND p.ACTIVO", new { id });
+            }
+        }
+
+        public static Producto Obtener(int id)
+        {
+            using (var cn = Db.Abrir())
+            {
+                var p = cn.QueryFirstOrDefault<Producto>(string.Format(Select, "") + "WHERE p.ID = @id", new { id });
+                if (p != null)
+                    p.Codigos = cn.Query<ProductoCodigo>(
+                        "SELECT ID, PRODUCTO_ID, CODIGO_BARRAS, FACTOR, PRECIO_PACK, DESCRIPCION FROM PRODUCTO_CODIGOS " +
+                        "WHERE PRODUCTO_ID = @id AND NOT ES_PRINCIPAL ORDER BY FACTOR, ID", new { id }).ToList();
+                return p;
+            }
+        }
+
+        public static void Guardar(Producto p)
+        {
+            Validar(p);
+            using (var cn = Db.Abrir())
+            using (var tx = cn.BeginTransaction())
+            {
+                foreach (var codigo in p.Codigos.Select(c => c.CodigoBarras).Concat(new[] { p.CodigoBarras }).Where(c => c.Length > 0))
+                {
+                    var otro = cn.QueryFirstOrDefault<string>(
+                        "SELECT FIRST 1 pr.NOMBRE FROM PRODUCTO_CODIGOS pc JOIN PRODUCTOS pr ON pr.ID = pc.PRODUCTO_ID " +
+                        "WHERE pc.CODIGO_BARRAS = @cb AND pc.PRODUCTO_ID <> @id", new { cb = codigo, id = p.Id }, tx);
+                    if (otro != null)
+                        throw new ValidacionException($"El código de barras {codigo} ya pertenece a \"{otro}\".");
+                }
+
+                if (p.Id == 0)
+                {
+                    p.Id = cn.ExecuteScalar<int>(
+                        "INSERT INTO PRODUCTOS (NOMBRE, CATEGORIA_ID, PROVEEDOR_ID, TIPO_VENTA, COSTO, PRECIO_VENTA, AFECTO_IVA, STOCK_MINIMO, ACTIVO) " +
+                        "VALUES (@Nombre, @CategoriaId, @ProveedorId, @TipoVenta, @Costo, @PrecioVenta, @AfectoIva, @StockMinimo, @Activo) RETURNING ID",
+                        p, tx);
+                }
+                else
+                {
+                    cn.Execute(
+                        "UPDATE PRODUCTOS SET NOMBRE = @Nombre, CATEGORIA_ID = @CategoriaId, PROVEEDOR_ID = @ProveedorId, " +
+                        "TIPO_VENTA = @TipoVenta, COSTO = @Costo, PRECIO_VENTA = @PrecioVenta, AFECTO_IVA = @AfectoIva, " +
+                        "STOCK_MINIMO = @StockMinimo, ACTIVO = @Activo, ACTUALIZADO_EN = CURRENT_TIMESTAMP WHERE ID = @Id", p, tx);
+                    cn.Execute("DELETE FROM PRODUCTO_CODIGOS WHERE PRODUCTO_ID = @Id", p, tx);
+                }
+
+                // El código automático se arma con el ID, por eso se genera después de insertar
+                if (p.CodigoBarras.Length == 0)
+                    p.CodigoBarras = GenerarCodigoLibre(cn, tx, p.Id, p.Codigos.Select(c => c.CodigoBarras));
+                InsertarPrincipal(cn, tx, p.Id, p.CodigoBarras);
+
+                foreach (var c in p.Codigos)
+                {
+                    c.ProductoId = p.Id;
+                    c.Id = cn.ExecuteScalar<int>(
+                        "INSERT INTO PRODUCTO_CODIGOS (PRODUCTO_ID, CODIGO_BARRAS, FACTOR, PRECIO_PACK, DESCRIPCION) " +
+                        "VALUES (@ProductoId, @CodigoBarras, @Factor, @PrecioPack, @Descripcion) RETURNING ID", c, tx);
+                }
+                tx.Commit();
+            }
+        }
+
+        /// <summary>Genera un código principal a los productos que no lo tienen (creados con versiones anteriores).</summary>
+        internal static int CompletarCodigosPrincipales(IDbConnection cn)
+        {
+            using (var tx = cn.BeginTransaction())
+            {
+                var ids = cn.Query<int>(
+                    "SELECT p.ID FROM PRODUCTOS p WHERE NOT EXISTS " +
+                    "(SELECT 1 FROM PRODUCTO_CODIGOS pc WHERE pc.PRODUCTO_ID = p.ID AND pc.ES_PRINCIPAL)", transaction: tx).ToList();
+                foreach (var id in ids)
+                    InsertarPrincipal(cn, tx, id, GenerarCodigoLibre(cn, tx, id, Enumerable.Empty<string>()));
+                tx.Commit();
+                return ids.Count;
+            }
+        }
+
+        private static void InsertarPrincipal(IDbConnection cn, IDbTransaction tx, int productoId, string codigo)
+        {
+            cn.Execute("INSERT INTO PRODUCTO_CODIGOS (PRODUCTO_ID, CODIGO_BARRAS, FACTOR, ES_PRINCIPAL) VALUES (@productoId, @codigo, 1, TRUE)",
+                new { productoId, codigo }, tx);
+        }
+
+        /// <summary>EAN-13 interno según el ID. Si alguien ya ingresó ese número a mano, prueba con el prefijo siguiente.</summary>
+        private static string GenerarCodigoLibre(IDbConnection cn, IDbTransaction tx, int productoId, IEnumerable<string> usados)
+        {
+            var enUso = new HashSet<string>(usados);
+            for (int prefijo = 20; prefijo <= 29; prefijo++)
+            {
+                var codigo = Ean13.Generar(productoId, prefijo);
+                if (!enUso.Contains(codigo) &&
+                    cn.ExecuteScalar<int>("SELECT COUNT(*) FROM PRODUCTO_CODIGOS WHERE CODIGO_BARRAS = @codigo", new { codigo }, tx) == 0)
+                    return codigo;
+            }
+            throw new ValidacionException("No se pudo generar un código de barras automático. Ingrese uno a mano.");
+        }
+
+        public static void CambiarActivo(int id, bool activo)
+        {
+            using (var cn = Db.Abrir())
+                cn.Execute("UPDATE PRODUCTOS SET ACTIVO = @a, ACTUALIZADO_EN = CURRENT_TIMESTAMP WHERE ID = @id", new { a = activo, id });
+        }
+
+        private static void Validar(Producto p)
+        {
+            p.Nombre = (p.Nombre ?? "").Trim();
+            p.CodigoBarras = (p.CodigoBarras ?? "").Trim();
+            if (p.Nombre.Length == 0) throw new ValidacionException("Ingrese el nombre del producto.");
+            if (p.Nombre.Length > 150) throw new ValidacionException("El nombre no puede superar 150 caracteres.");
+            if (p.CodigoBarras.Length > 30) throw new ValidacionException("El código de barras no puede superar 30 caracteres.");
+            if (p.TipoVenta != TiposVenta.Unidad && p.TipoVenta != TiposVenta.Peso) throw new ValidacionException("Tipo de venta no válido.");
+            if (p.PrecioVenta < 0 || p.Costo < 0) throw new ValidacionException("El precio y el costo no pueden ser negativos.");
+            if (p.StockMinimo < 0) throw new ValidacionException("El stock mínimo no puede ser negativo.");
+
+            p.Codigos = p.Codigos ?? new List<ProductoCodigo>();
+            foreach (var c in p.Codigos)
+            {
+                c.CodigoBarras = (c.CodigoBarras ?? "").Trim();
+                c.Descripcion = string.IsNullOrWhiteSpace(c.Descripcion) ? null : c.Descripcion.Trim();
+                if (c.CodigoBarras.Length == 0) throw new ValidacionException("Hay un código de barras vacío.");
+                if (c.CodigoBarras.Length > 30) throw new ValidacionException($"El código de barras {c.CodigoBarras} es demasiado largo.");
+                if (c.Factor <= 0) throw new ValidacionException($"La cantidad del código {c.CodigoBarras} debe ser mayor que 0.");
+                if (c.PrecioPack.HasValue && c.PrecioPack < 0) throw new ValidacionException("El precio del pack no puede ser negativo.");
+            }
+            var repetido = p.Codigos.Select(c => c.CodigoBarras).Concat(new[] { p.CodigoBarras })
+                .GroupBy(c => c).FirstOrDefault(g => g.Count() > 1);
+            if (repetido != null) throw new ValidacionException($"El código de barras {repetido.Key} está repetido.");
+        }
+    }
+}

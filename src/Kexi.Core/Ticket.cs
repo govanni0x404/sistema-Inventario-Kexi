@@ -1,0 +1,147 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
+
+namespace Kexi.Core
+{
+    /// <summary>Datos del negocio que van en el encabezado del comprobante.</summary>
+    public class DatosNegocio
+    {
+        public string Nombre = "", Rut = "", Giro = "", Direccion = "", Telefono = "", MensajePie = "";
+    }
+
+    public class LineaTicket
+    {
+        public string Texto = "";
+        public bool Negrita;
+        /// <summary>Letra al doble: cada carácter ocupa dos columnas.</summary>
+        public bool Grande;
+    }
+
+    /// <summary>
+    /// Documento para impresora térmica: líneas de texto de ancho fijo.
+    /// La vista previa, el PDF y la impresora usan estas mismas líneas, así siempre salen iguales.
+    /// </summary>
+    public class Ticket
+    {
+        /// <summary>Ancho de cada carácter: 1,5 mm (el estándar de las impresoras de 58 y 80 mm).</summary>
+        public const float MmPorColumna = 1.5f;
+        public const float MmPorLinea = 3.6f;
+
+        public int AnchoPapelMm { get; }
+        public int Columnas { get; }
+        public float MargenMm => (AnchoPapelMm - Columnas * MmPorColumna) / 2f;
+        public float AltoMm => 8f + Lineas.Sum(l => l.Grande ? MmPorLinea * 2 : MmPorLinea);
+        public List<LineaTicket> Lineas { get; } = new List<LineaTicket>();
+
+        private static readonly CultureInfo Chile = CultureInfo.GetCultureInfo("es-CL");
+
+        public Ticket(int anchoPapelMm)
+        {
+            AnchoPapelMm = anchoPapelMm == 58 ? 58 : 80;
+            Columnas = AnchoPapelMm == 58 ? 32 : 48;
+        }
+
+        public static Ticket DeVenta(Venta v, DatosNegocio n, int anchoPapelMm)
+        {
+            var t = new Ticket(anchoPapelMm);
+            var tot = v.Totales;
+
+            t.Centro(n.Nombre, negrita: true, grande: true);
+            if (!string.IsNullOrWhiteSpace(n.Rut)) t.Centro("RUT: " + n.Rut);
+            t.Centro(n.Giro);
+            t.Centro(n.Direccion);
+            if (!string.IsNullOrWhiteSpace(n.Telefono)) t.Centro("Tel: " + n.Telefono);
+            t.Separador();
+            t.Centro("COMPROBANTE INTERNO", negrita: true);
+            t.Centro("N° " + v.Folio.ToString("000000"), negrita: true);
+            t.Centro("No válido como boleta ni factura");
+            t.Separador();
+            t.Par("Fecha:", v.Fecha.ToString("dd-MM-yyyy HH:mm", CultureInfo.InvariantCulture));
+            t.Par("Cajero:", v.CajeroNombre);
+            t.Par("Caja:", v.EquipoNombre);
+            t.Separador();
+
+            foreach (var l in v.Lineas)
+            {
+                t.Izquierda(l.Descripcion);
+                var cant = l.EsPeso ? l.Cantidad.ToString("0.000", Chile) + " kg" : l.Cantidad.ToString("0.###", Chile);
+                t.Par($"  {cant} x {Clp.Formatear(l.PrecioUnitario)}", Clp.Formatear(l.Bruto));
+                if (l.Descuento > 0) t.Par("  Descuento", Clp.Formatear(-l.Descuento));
+            }
+            t.Separador();
+
+            if (tot.Descuento > 0)
+            {
+                t.Par("Subtotal", Clp.Formatear(tot.Subtotal));
+                t.Par("Descuento", Clp.Formatear(-tot.Descuento));
+            }
+            t.Par("TOTAL", Clp.Formatear(tot.Total), negrita: true, grande: true);
+            if (tot.Neto != 0 || tot.Iva != 0)
+            {
+                t.Par("Neto", Clp.Formatear(tot.Neto));
+                t.Par($"IVA {v.IvaPorcentaje.ToString("0.##", Chile)}%", Clp.Formatear(tot.Iva));
+            }
+            if (tot.Exento != 0) t.Par("Exento", Clp.Formatear(tot.Exento));
+            t.Separador();
+
+            foreach (var p in v.Pagos)
+            {
+                t.Par(p.MedioNombre, Clp.Formatear(p.Monto));
+                if (p.Recibido.HasValue)
+                {
+                    t.Par("  Recibido", Clp.Formatear(p.Recibido.Value));
+                    t.Par("  Vuelto", Clp.Formatear(p.Vuelto), negrita: true);
+                }
+            }
+            if (v.Redondeo != 0) t.Par("Redondeo (Ley 20.956)", Clp.Formatear(v.Redondeo));
+            if (!string.IsNullOrWhiteSpace(n.MensajePie))
+            {
+                t.Lineas.Add(new LineaTicket());
+                t.Centro(n.MensajePie);
+            }
+            return t;
+        }
+
+        public void Separador() => Lineas.Add(new LineaTicket { Texto = new string('-', Columnas) });
+
+        public void Izquierda(string texto)
+        {
+            foreach (var l in Cortar(texto, Columnas)) Lineas.Add(new LineaTicket { Texto = l });
+        }
+
+        public void Centro(string texto, bool negrita = false, bool grande = false)
+        {
+            int ancho = grande ? Columnas / 2 : Columnas;
+            foreach (var l in Cortar(texto, ancho))
+                Lineas.Add(new LineaTicket { Texto = new string(' ', (ancho - l.Length) / 2) + l, Negrita = negrita, Grande = grande });
+        }
+
+        /// <summary>Texto a la izquierda y valor a la derecha. Si no caben, se recorta el texto, nunca el valor.</summary>
+        public void Par(string izquierda, string derecha, bool negrita = false, bool grande = false)
+        {
+            izquierda = izquierda ?? ""; derecha = derecha ?? "";
+            int ancho = grande ? Columnas / 2 : Columnas;
+            if (derecha.Length > ancho) derecha = derecha.Substring(0, ancho);
+            int libre = Math.Max(0, ancho - derecha.Length - 1);
+            if (izquierda.Length > libre) izquierda = izquierda.Substring(0, libre);
+            Lineas.Add(new LineaTicket { Texto = izquierda + new string(' ', ancho - izquierda.Length - derecha.Length) + derecha, Negrita = negrita, Grande = grande });
+        }
+
+        /// <summary>Corta por palabras; una palabra más larga que la línea se parte.</summary>
+        internal static IEnumerable<string> Cortar(string texto, int ancho)
+        {
+            var actual = "";
+            foreach (var palabra in (texto ?? "").Split(new[] { ' ', '\r', '\n', '\t' }, StringSplitOptions.RemoveEmptyEntries))
+            {
+                var p = palabra;
+                if (actual.Length > 0 && actual.Length + 1 + p.Length <= ancho) { actual += " " + p; continue; }
+                if (actual.Length > 0) yield return actual;
+                while (p.Length > ancho) { yield return p.Substring(0, ancho); p = p.Substring(ancho); }
+                actual = p;
+            }
+            if (actual.Length > 0) yield return actual;
+        }
+    }
+}

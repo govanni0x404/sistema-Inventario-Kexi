@@ -1,0 +1,110 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Dapper;
+using Kexi.Core;
+
+namespace Kexi.Data
+{
+    public static class InventarioRepo
+    {
+        public const decimal CantidadMaxima = 999999m;
+
+        public static List<TipoInventario> Tipos(int signo)
+        {
+            using (var cn = Db.Abrir())
+                return cn.Query<TipoInventario>(
+                    "SELECT CODIGO, NOMBRE, SIGNO FROM TIPOS_INVENTARIO WHERE SIGNO = @signo ORDER BY ORDEN", new { signo }).ToList();
+        }
+
+        /// <summary>
+        /// Registra el documento y actualiza el stock en una sola transacción: o se guarda todo, o nada.
+        /// </summary>
+        public static void Registrar(DocumentoInventario doc, int usuarioId)
+        {
+            doc.NumeroDocumento = Limpiar(doc.NumeroDocumento, 30, "El número de documento");
+            doc.Observacion = Limpiar(doc.Observacion, 300, "La observación");
+            if (doc.Lineas == null || doc.Lineas.Count == 0) throw new ValidacionException("Agregue al menos un producto.");
+            if (doc.Lineas.GroupBy(l => l.ProductoId).Any(g => g.Count() > 1))
+                throw new ValidacionException("Hay un producto repetido en la lista.");
+
+            Db.EnTransaccion((cn, tx) =>
+            {
+                var tipo = cn.QueryFirstOrDefault<TipoInventario>(
+                    "SELECT CODIGO, NOMBRE, SIGNO FROM TIPOS_INVENTARIO WHERE CODIGO = @t", new { t = doc.Tipo ?? "" }, tx);
+                if (tipo == null) throw new ValidacionException("Seleccione el tipo de movimiento.");
+                if (!tipo.UsaProveedor) { doc.ProveedorId = null; doc.NumeroDocumento = null; }
+
+                var cambios = new List<(LineaInventario linea, decimal cantidad)>();
+                // Siempre en el mismo orden, para que dos equipos no se bloqueen entre sí
+                foreach (var l in doc.Lineas.OrderBy(x => x.ProductoId))
+                {
+                    // Bloquea la fila: nadie más puede mover este stock hasta terminar
+                    var p = cn.QueryFirstOrDefault<Producto>(
+                        "SELECT ID, NOMBRE, TIPO_VENTA, STOCK FROM PRODUCTOS WHERE ID = @id FOR UPDATE WITH LOCK", new { id = l.ProductoId }, tx);
+                    if (p == null) throw new ValidacionException("Uno de los productos ya no existe.");
+                    ValidarLinea(l, p, tipo);
+
+                    if (tipo.Codigo == TipoInventario.Inicial &&
+                        cn.ExecuteScalar<int>("SELECT COUNT(*) FROM V_KARDEX WHERE PRODUCTO_ID = @id", new { id = p.Id }, tx) > 0)
+                        throw new ValidacionException($"\"{p.Nombre}\" ya tiene movimientos: use una compra o un conteo en vez de stock inicial.");
+
+                    var cantidad = tipo.Signo == 0 ? l.Cantidad - p.Stock : l.Cantidad * tipo.Signo;
+                    if (tipo.Signo < 0 && p.Stock + cantidad < 0)
+                        throw new ValidacionException($"No hay stock suficiente de \"{p.Nombre}\": quedan {p.Stock:0.###} y quiere sacar {l.Cantidad:0.###}.");
+                    if (cantidad != 0) cambios.Add((l, cantidad));
+                }
+                if (cambios.Count == 0)
+                    throw new ValidacionException("Lo contado es igual al stock del sistema: no hay nada que ajustar.");
+
+                doc.Id = cn.ExecuteScalar<int>(
+                    "INSERT INTO INVENTARIO_DOCUMENTOS (TIPO, USUARIO_ID, PROVEEDOR_ID, NUMERO_DOCUMENTO, OBSERVACION) " +
+                    "VALUES (@Tipo, @usuarioId, @ProveedorId, @NumeroDocumento, @Observacion) RETURNING ID",
+                    new { doc.Tipo, usuarioId, doc.ProveedorId, doc.NumeroDocumento, doc.Observacion }, tx);
+
+                foreach (var (l, cantidad) in cambios)
+                {
+                    var costo = tipo.Signo > 0 ? l.CostoUnitario : null;
+                    cn.Execute("INSERT INTO INVENTARIO_DETALLE (DOCUMENTO_ID, PRODUCTO_ID, CANTIDAD, COSTO_UNITARIO) VALUES (@doc, @prod, @cantidad, @costo)",
+                        new { doc = doc.Id, prod = l.ProductoId, cantidad, costo }, tx);
+                    cn.Execute("UPDATE PRODUCTOS SET STOCK = STOCK + @cantidad WHERE ID = @id", new { cantidad, id = l.ProductoId }, tx);
+                    if (doc.ActualizarCosto && costo > 0)
+                        cn.Execute("UPDATE PRODUCTOS SET COSTO = @costo, ACTUALIZADO_EN = CURRENT_TIMESTAMP WHERE ID = @id",
+                            new { costo, id = l.ProductoId }, tx);
+                }
+            });
+        }
+
+        /// <summary>Últimos movimientos de un producto, del más nuevo al más antiguo, con el saldo después de cada uno.</summary>
+        public static List<MovimientoKardex> Kardex(int productoId, int max = 500)
+        {
+            using (var cn = Db.Abrir())
+                return cn.Query<MovimientoKardex>(
+                    $"SELECT FIRST {Math.Max(1, max)} k.*, u.NOMBRE AS USUARIO_NOMBRE, pr.NOMBRE AS PROVEEDOR_NOMBRE FROM (" +
+                    "SELECT FECHA, ORIGEN, DETALLE_ID, MOVIMIENTO, CANTIDAD, COSTO_UNITARIO, DOCUMENTO, PROVEEDOR_ID, USUARIO_ID, OBSERVACION, " +
+                    "SUM(CANTIDAD) OVER (ORDER BY FECHA, ORIGEN, DETALLE_ID) AS SALDO FROM V_KARDEX WHERE PRODUCTO_ID = @productoId) k " +
+                    "LEFT JOIN USUARIOS u ON u.ID = k.USUARIO_ID LEFT JOIN PROVEEDORES pr ON pr.ID = k.PROVEEDOR_ID " +
+                    "ORDER BY k.FECHA DESC, k.ORIGEN DESC, k.DETALLE_ID DESC", new { productoId }).ToList();
+        }
+
+        private static void ValidarLinea(LineaInventario l, Producto p, TipoInventario tipo)
+        {
+            if (l.Cantidad < 0 || (l.Cantidad == 0 && tipo.Signo != 0))
+                throw new ValidacionException($"Ingrese la cantidad de \"{p.Nombre}\".");
+            if (l.Cantidad > CantidadMaxima)
+                throw new ValidacionException($"La cantidad de \"{p.Nombre}\" es demasiado grande.");
+            if (!p.EsPeso && l.Cantidad != Math.Floor(l.Cantidad))
+                throw new ValidacionException($"\"{p.Nombre}\" se vende por unidad: la cantidad debe ser un número entero.");
+            if (l.Cantidad != Math.Round(l.Cantidad, 3))
+                throw new ValidacionException($"\"{p.Nombre}\": use como máximo 3 decimales (gramos).");
+            if (l.CostoUnitario < 0) throw new ValidacionException($"El costo de \"{p.Nombre}\" no puede ser negativo.");
+        }
+
+        private static string Limpiar(string s, int max, string campo)
+        {
+            s = string.IsNullOrWhiteSpace(s) ? null : s.Trim();
+            if (s != null && s.Length > max) throw new ValidacionException($"{campo} no puede superar {max} caracteres.");
+            return s;
+        }
+    }
+}

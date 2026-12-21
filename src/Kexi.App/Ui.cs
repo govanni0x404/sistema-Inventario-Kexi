@@ -1,0 +1,175 @@
+using System;
+using System.Drawing;
+using System.Globalization;
+using System.Reflection;
+using System.Windows.Forms;
+using Kexi.Core;
+
+namespace Kexi.App
+{
+    /// <summary>Ayudas comunes para las ventanas: mensajes, campos y botones con el mismo estilo.</summary>
+    internal static class Ui
+    {
+        public static void Aviso(IWin32Window w, string msg) =>
+            MessageBox.Show(w, msg, "Kexi", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+
+        public static void Info(IWin32Window w, string msg) =>
+            MessageBox.Show(w, msg, "Kexi", MessageBoxButtons.OK, MessageBoxIcon.Information);
+
+        public static bool Confirmar(IWin32Window w, string msg) =>
+            MessageBox.Show(w, msg, "Kexi", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) == DialogResult.Yes;
+
+        /// <summary>Ejecuta una acción: los errores de validación se muestran como aviso, el resto como error.</summary>
+        public static bool Intentar(IWin32Window w, Action accion)
+        {
+            var cursor = Cursor.Current;
+            try
+            {
+                Cursor.Current = Cursors.WaitCursor;
+                accion();
+                return true;
+            }
+            catch (ValidacionException ex)
+            {
+                Cursor.Current = cursor;
+                Aviso(w, ex.Message);
+            }
+            catch (Exception ex)
+            {
+                Cursor.Current = cursor;
+                MessageBox.Show(w, "No se pudo completar la operación:\n\n" + ex.Message, "Kexi",
+                    MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
+            finally
+            {
+                Cursor.Current = cursor;
+            }
+            return false;
+        }
+
+        public static void EstiloDialogo(Form f, string titulo, int ancho, int alto)
+        {
+            f.Text = titulo;
+            f.Font = Estilo.Normal;
+            f.FormBorderStyle = FormBorderStyle.FixedDialog;
+            f.MaximizeBox = f.MinimizeBox = false;
+            f.ShowInTaskbar = false;
+            f.StartPosition = FormStartPosition.CenterParent;
+            f.ClientSize = new Size(ancho, alto);
+            f.BackColor = Estilo.Fondo;
+            f.KeyPreview = true;
+        }
+
+        public static TableLayoutPanel Tabla(int anchoEtiquetas = 150)
+        {
+            var t = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(16, 12, 16, 8), ColumnCount = 2, AutoScroll = true };
+            t.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, anchoEtiquetas));
+            t.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+            return t;
+        }
+
+        /// <summary>Agrega una fila "Etiqueta: [control]" al final de la tabla.</summary>
+        public static T Campo<T>(TableLayoutPanel t, string etiqueta, T control) where T : Control
+        {
+            int fila = t.RowCount++;
+            t.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            t.Controls.Add(new Label { Text = etiqueta, AutoSize = true, Anchor = AnchorStyles.Left, Margin = new Padding(3, 8, 3, 3) }, 0, fila);
+            control.Dock = DockStyle.Fill;
+            control.Margin = new Padding(3, 4, 3, 4);
+            t.Controls.Add(control, 1, fila);
+            return control;
+        }
+
+        /// <summary>Control que ocupa las dos columnas de la tabla.</summary>
+        public static T Completo<T>(TableLayoutPanel t, T control) where T : Control
+        {
+            int fila = t.RowCount++;
+            t.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            control.Dock = DockStyle.Fill;
+            t.Controls.Add(control, 0, fila);
+            t.SetColumnSpan(control, 2);
+            return control;
+        }
+
+        public static NumericUpDown Pesos() => new NumericUpDown
+        {
+            Maximum = 999_999_999, Minimum = 0, DecimalPlaces = 0, ThousandsSeparator = true, TextAlign = HorizontalAlignment.Right
+        };
+
+        public static NumericUpDown Cantidad(int decimales = 3) => new NumericUpDown
+        {
+            Maximum = 9_999_999, Minimum = 0, DecimalPlaces = decimales, ThousandsSeparator = true, TextAlign = HorizontalAlignment.Right
+        };
+
+        /// <summary>Casilla para pesos: solo deja escribir números (y puntos de miles).</summary>
+        public static TextBox TextoPesos()
+        {
+            var t = new TextBox { MaxLength = 11, TextAlign = HorizontalAlignment.Right };
+            t.KeyPress += (s, e) => { if (!char.IsControl(e.KeyChar) && !char.IsDigit(e.KeyChar) && e.KeyChar != '.') e.Handled = true; };
+            return t;
+        }
+
+        public static TextBox Texto(int maximo) => new TextBox { MaxLength = maximo };
+
+        public static Button Boton(string texto, int ancho = 120) =>
+            new Button { Text = texto, Width = ancho, Height = 34, Margin = new Padding(6, 3, 0, 3) };
+
+        /// <summary>Barra inferior de botones alineados a la derecha.</summary>
+        public static FlowLayoutPanel BarraBotones(params Button[] botones)
+        {
+            var p = new FlowLayoutPanel
+            {
+                Dock = DockStyle.Bottom, FlowDirection = FlowDirection.RightToLeft, Height = 52,
+                Padding = new Padding(10, 8, 10, 8), BackColor = Color.FromArgb(232, 234, 238)
+            };
+            p.Controls.AddRange(botones);
+            return p;
+        }
+
+        /// <summary>Etiqueta con la versión, para la esquina inferior derecha de una ventana.</summary>
+        public static Label EtiquetaVersion() => new Label
+        {
+            Text = VersionApp.Texto, AutoSize = true, ForeColor = Estilo.TextoSuave,
+            Anchor = AnchorStyles.Bottom | AnchorStyles.Right
+        };
+
+        /// <summary>Evita el parpadeo de las grillas en equipos lentos.</summary>
+        public static void DobleBuffer(Control c)
+        {
+            typeof(Control).GetProperty("DoubleBuffered", BindingFlags.Instance | BindingFlags.NonPublic)?.SetValue(c, true, null);
+        }
+
+        public static DataGridView Grilla()
+        {
+            var g = new DataGridView
+            {
+                Dock = DockStyle.Fill, ReadOnly = true, AllowUserToAddRows = false, AllowUserToDeleteRows = false,
+                AllowUserToResizeRows = false, SelectionMode = DataGridViewSelectionMode.FullRowSelect, MultiSelect = false,
+                RowHeadersVisible = false, AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill,
+                BackgroundColor = Color.White, BorderStyle = BorderStyle.None, StandardTab = true,
+                ColumnHeadersHeightSizeMode = DataGridViewColumnHeadersHeightSizeMode.DisableResizing, ColumnHeadersHeight = 32,
+                EnableHeadersVisualStyles = false
+            };
+            g.RowTemplate.Height = 28;
+            g.ColumnHeadersDefaultCellStyle.Font = Estilo.Negrita;
+            g.ColumnHeadersDefaultCellStyle.BackColor = Color.FromArgb(225, 230, 238);
+            g.DefaultCellStyle.SelectionBackColor = Estilo.Primario;
+            g.AlternatingRowsDefaultCellStyle.BackColor = Color.FromArgb(248, 249, 251);
+            DobleBuffer(g);
+            return g;
+        }
+
+        /// <summary>Acepta "1.5" o "1,5" como 1,5 (sin separador de miles).</summary>
+        public static bool LeerDecimal(string texto, out decimal valor) =>
+            decimal.TryParse((texto ?? "").Trim().Replace(',', '.'), NumberStyles.AllowDecimalPoint,
+                CultureInfo.InvariantCulture, out valor);
+
+        /// <summary>Lee pesos enteros: acepta "1500", "1.500" y "$1.500"; rechaza decimales y letras.</summary>
+        public static bool LeerPesos(string texto, out long valor) =>
+            long.TryParse((texto ?? "").Replace("$", "").Replace(".", "").Trim(), NumberStyles.None,
+                CultureInfo.InvariantCulture, out valor);
+
+        public static string FormatoCantidad(decimal valor, bool esPeso) =>
+            esPeso ? valor.ToString("N3") + " kg" : valor.ToString(valor == Math.Floor(valor) ? "N0" : "N3");
+    }
+}

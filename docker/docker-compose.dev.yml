@@ -1,0 +1,20 @@
+# SOLO PARA DESARROLLO Y PRUEBAS.
+# En el local real, Firebird se instala directamente en el equipo Caja (sin Docker).
+services:
+  firebird:
+    image: firebirdsql/firebird:3
+    container_name: kexi-firebird-dev
+    environment:
+      TZ: America/Santiago   # hora de Chile en las fechas
+      FIREBIRD_ROOT_PASSWORD: masterkey
+      FIREBIRD_USER: KEXI
+      FIREBIRD_PASSWORD: kexi_dev
+      FIREBIRD_DATABASE: kexi.fdb
+      FIREBIRD_DATABASE_DEFAULT_CHARSET: UTF8
+    ports:
+      - "3050:3050"
+    volumes:
+      - kexi-fb-data:/var/lib/firebird/data
+
+volumes:
+  kexi-fb-data:
