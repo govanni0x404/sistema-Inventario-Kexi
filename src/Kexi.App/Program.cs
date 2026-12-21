@@ -37,6 +37,7 @@ namespace Kexi.App
 
                 if (!Conectar(ref cfg)) return;
                 ConfigEquipo.Actual = cfg;
+                Db.EsperarResultado = ComprobandoForm.Esperar;
 
                 // Login → ventana principal. "Cerrar sesión" vuelve al login; "Salir" cierra Kexi.
                 while (true)

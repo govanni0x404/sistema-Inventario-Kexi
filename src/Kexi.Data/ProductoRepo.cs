@@ -101,47 +101,59 @@ namespace Kexi.Data
         public static void Guardar(Producto p)
         {
             Validar(p);
-            using (var cn = Db.Abrir())
-            using (var tx = cn.BeginTransaction())
+            int id = p.Id;
+            var codigoBarras = p.CodigoBarras;
+            bool guardado = false;
+            try
             {
-                foreach (var codigo in p.Codigos.Select(c => c.CodigoBarras).Concat(new[] { p.CodigoBarras }).Where(c => c.Length > 0))
+                Db.EnTransaccion((cn, tx) =>
                 {
-                    var otro = cn.QueryFirstOrDefault<string>(
-                        "SELECT FIRST 1 pr.NOMBRE FROM PRODUCTO_CODIGOS pc JOIN PRODUCTOS pr ON pr.ID = pc.PRODUCTO_ID " +
-                        "WHERE pc.CODIGO_BARRAS = @cb AND pc.PRODUCTO_ID <> @id", new { cb = codigo, id = p.Id }, tx);
-                    if (otro != null)
-                        throw new ValidacionException($"El código de barras {codigo} ya pertenece a \"{otro}\".");
-                }
+                    // Si hubo que repetir, partir de los datos originales
+                    p.Id = id;
+                    p.CodigoBarras = codigoBarras;
+                    foreach (var codigo in p.Codigos.Select(c => c.CodigoBarras).Concat(new[] { p.CodigoBarras }).Where(c => c.Length > 0))
+                    {
+                        var otro = cn.QueryFirstOrDefault<string>(
+                            "SELECT FIRST 1 pr.NOMBRE FROM PRODUCTO_CODIGOS pc JOIN PRODUCTOS pr ON pr.ID = pc.PRODUCTO_ID " +
+                            "WHERE pc.CODIGO_BARRAS = @cb AND pc.PRODUCTO_ID <> @id", new { cb = codigo, id = p.Id }, tx);
+                        if (otro != null)
+                            throw new ValidacionException($"El código de barras {codigo} ya pertenece a \"{otro}\".");
+                    }
 
-                if (p.Id == 0)
-                {
-                    p.Id = cn.ExecuteScalar<int>(
-                        "INSERT INTO PRODUCTOS (NOMBRE, CATEGORIA_ID, PROVEEDOR_ID, TIPO_VENTA, COSTO, PRECIO_VENTA, AFECTO_IVA, STOCK_MINIMO, ACTIVO) " +
-                        "VALUES (@Nombre, @CategoriaId, @ProveedorId, @TipoVenta, @Costo, @PrecioVenta, @AfectoIva, @StockMinimo, @Activo) RETURNING ID",
-                        p, tx);
-                }
-                else
-                {
-                    cn.Execute(
-                        "UPDATE PRODUCTOS SET NOMBRE = @Nombre, CATEGORIA_ID = @CategoriaId, PROVEEDOR_ID = @ProveedorId, " +
-                        "TIPO_VENTA = @TipoVenta, COSTO = @Costo, PRECIO_VENTA = @PrecioVenta, AFECTO_IVA = @AfectoIva, " +
-                        "STOCK_MINIMO = @StockMinimo, ACTIVO = @Activo, ACTUALIZADO_EN = CURRENT_TIMESTAMP WHERE ID = @Id", p, tx);
-                    cn.Execute("DELETE FROM PRODUCTO_CODIGOS WHERE PRODUCTO_ID = @Id", p, tx);
-                }
+                    if (p.Id == 0)
+                    {
+                        p.Id = cn.ExecuteScalar<int>(
+                            "INSERT INTO PRODUCTOS (NOMBRE, CATEGORIA_ID, PROVEEDOR_ID, TIPO_VENTA, COSTO, PRECIO_VENTA, AFECTO_IVA, STOCK_MINIMO, ACTIVO) " +
+                            "VALUES (@Nombre, @CategoriaId, @ProveedorId, @TipoVenta, @Costo, @PrecioVenta, @AfectoIva, @StockMinimo, @Activo) RETURNING ID",
+                            p, tx);
+                    }
+                    else
+                    {
+                        cn.Execute(
+                            "UPDATE PRODUCTOS SET NOMBRE = @Nombre, CATEGORIA_ID = @CategoriaId, PROVEEDOR_ID = @ProveedorId, " +
+                            "TIPO_VENTA = @TipoVenta, COSTO = @Costo, PRECIO_VENTA = @PrecioVenta, AFECTO_IVA = @AfectoIva, " +
+                            "STOCK_MINIMO = @StockMinimo, ACTIVO = @Activo, ACTUALIZADO_EN = CURRENT_TIMESTAMP WHERE ID = @Id", p, tx);
+                        cn.Execute("DELETE FROM PRODUCTO_CODIGOS WHERE PRODUCTO_ID = @Id", p, tx);
+                    }
 
-                // El código automático se arma con el ID, por eso se genera después de insertar
-                if (p.CodigoBarras.Length == 0)
-                    p.CodigoBarras = GenerarCodigoLibre(cn, tx, p.Id, p.Codigos.Select(c => c.CodigoBarras));
-                InsertarPrincipal(cn, tx, p.Id, p.CodigoBarras);
+                    // El código automático se arma con el ID, por eso se genera después de insertar
+                    if (p.CodigoBarras.Length == 0)
+                        p.CodigoBarras = GenerarCodigoLibre(cn, tx, p.Id, p.Codigos.Select(c => c.CodigoBarras));
+                    InsertarPrincipal(cn, tx, p.Id, p.CodigoBarras);
 
-                foreach (var c in p.Codigos)
-                {
-                    c.ProductoId = p.Id;
-                    c.Id = cn.ExecuteScalar<int>(
-                        "INSERT INTO PRODUCTO_CODIGOS (PRODUCTO_ID, CODIGO_BARRAS, FACTOR, PRECIO_PACK, DESCRIPCION) " +
-                        "VALUES (@ProductoId, @CodigoBarras, @Factor, @PrecioPack, @Descripcion) RETURNING ID", c, tx);
-                }
-                tx.Commit();
+                    foreach (var c in p.Codigos)
+                    {
+                        c.ProductoId = p.Id;
+                        c.Id = cn.ExecuteScalar<int>(
+                            "INSERT INTO PRODUCTO_CODIGOS (PRODUCTO_ID, CODIGO_BARRAS, FACTOR, PRECIO_PACK, DESCRIPCION) " +
+                            "VALUES (@ProductoId, @CodigoBarras, @Factor, @PrecioPack, @Descripcion) RETURNING ID", c, tx);
+                    }
+                });
+                guardado = true;
+            }
+            finally
+            {
+                if (!guardado) { p.Id = id; p.CodigoBarras = codigoBarras; }
             }
         }
 

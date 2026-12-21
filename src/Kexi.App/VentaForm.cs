@@ -389,7 +389,8 @@ namespace Kexi.App
             DatosNegocio negocio = null;
             if (Ui.Intentar(this, () => { completa = VentaRepo.Obtener(venta.Id); negocio = ConfigNegocio.Datos(); }) && completa != null)
                 using (var f = ComprobanteForm.DeVenta(completa, negocio, recienVendida: true)) f.ShowDialog(this);
-            else Ui.Info(this, $"La venta N° {venta.Folio} quedó guardada. Puede ver el comprobante en Ventas realizadas.");
+            else // se cortó la red después de guardar: que nadie la cobre de nuevo ni se quede sin saber el vuelto
+                Ui.Info(this, $"La venta N° {venta.Folio:000000} SÍ quedó guardada.\n\nVuelto: {Clp.Formatear(venta.Vuelto)}\n\nEl comprobante lo puede ver después en Ventas realizadas (F4).");
             _txtEscanear.Focus();
         }
     }

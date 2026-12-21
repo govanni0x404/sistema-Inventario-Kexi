@@ -26,9 +26,13 @@ namespace Kexi.Data
             {
                 var scripts = LeerScripts();
 
+                var existentes = ExisteTablaVersion(cn) ? VersionesAplicadas(cn) : new HashSet<int>();
+                if (existentes.Count > 0 && existentes.Max() > scripts.Max(s => s.version))
+                    throw new InvalidOperationException(
+                        "La base de datos es de una versión más nueva de Kexi. Actualice Kexi en este equipo.");
+
                 if (!permitirCambios)
                 {
-                    var existentes = ExisteTablaVersion(cn) ? VersionesAplicadas(cn) : new HashSet<int>();
                     if (scripts.Any(s => !existentes.Contains(s.version)))
                         throw new InvalidOperationException(
                             "La base de datos de la Caja principal es de una versión anterior a este programa. " +
@@ -55,6 +59,7 @@ namespace Kexi.Data
 
                 CrearAdminSiNoExiste(cn);
                 ProductoRepo.CompletarCodigosPrincipales(cn);
+                EjecutarSql(cn, "DELETE FROM OPERACIONES WHERE FECHA < DATEADD(-7 DAY TO CURRENT_TIMESTAMP)");
             }
             return aplicados;
         }

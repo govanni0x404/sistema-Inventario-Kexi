@@ -184,8 +184,9 @@ namespace Kexi.App
 
         public ConfirmarRestaurarForm(InfoRespaldo info)
         {
-            Ui.EstiloDialogo(this, "Restaurar un respaldo", 540, 365);
+            Ui.EstiloDialogo(this, "Restaurar un respaldo", 540, 400);
             var t = Ui.Tabla(150);
+            t.AutoScroll = false; // todo cabe: sin barra sobrante
             Dato(t, "Negocio:", info.Negocio);
             Dato(t, "Hecho el:", info.Fecha.ToString("dddd dd-MM-yyyy HH:mm") + "  (Kexi " + info.VersionKexi + ")");
             Dato(t, "Contiene:", $"{info.Productos:N0} producto(s) y {info.Ventas:N0} venta(s)");

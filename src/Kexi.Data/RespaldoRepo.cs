@@ -224,62 +224,69 @@ namespace Kexi.Data
         {
             lock (Turno)
             {
-                avance("Revisando el archivo...");
-                var info = Revisar(respaldo);
-                if (info.Esquema > Migrador.VersionPrograma)
-                    throw new ValidacionException($"Ese respaldo es de un Kexi más nuevo ({info.VersionKexi}). Actualice Kexi antes de restaurarlo.");
-                string real;
-                using (var cn = Db.Abrir()) real = cn.ExecuteScalar<string>("SELECT MON$DATABASE_NAME FROM MON$DATABASE");
-                ExigirNadieConectado();
-
-                avance("Probando el respaldo en una base aparte...");
-                var prueba = Regex.Replace(real, @"\.[^.\\/]*$", "") + "_prueba_" + DateTime.Now.ToString("yyyyMMddHHmmss") + ".fdb";
-                try
-                {
-                    Enviar(respaldo, prueba, FbRestoreFlags.Create);
-                    using (var cn = new FbConnection(Db.CadenaPara(prueba)))
-                    {
-                        cn.Open();
-                        if (cn.ExecuteScalar<int>("SELECT MAX(VERSION) FROM VERSION_ESQUEMA") != info.Esquema ||
-                            cn.ExecuteScalar<int>("SELECT COUNT(*) FROM PRODUCTOS") < info.Productos ||
-                            cn.ExecuteScalar<int>("SELECT COUNT(*) FROM VENTAS") < info.Ventas ||
-                            cn.ExecuteScalar<int>("SELECT COUNT(*) FROM USUARIOS WHERE ROL = 'ADMIN' AND ACTIVO") == 0)
-                            throw new ValidacionException("El respaldo no trae todos los datos. No se cambió nada: use otro.");
-                    }
-                }
-                catch (FbException ex) when (ex.ErrorCode == 335544352) // isc_no_priv
-                {
-                    throw new FaltaPermisoException();
-                }
-                finally
-                {
-                    // Si no alcanzó a crearse, la librería falla de varias formas: no debe tapar el error verdadero
-                    try { FbConnection.DropDatabase(Db.CadenaPara(prueba)); } catch (Exception) { }
-                }
-
-                avance("Guardando una copia de los datos actuales...");
-                var seguridad = Crear(carpetaSeguridad, TipoRespaldo.AntesDeRestaurar);
-
-                avance("Restaurando. No apague el equipo...");
-                ExigirNadieConectado();
-                try
-                {
-                    Enviar(respaldo, real, FbRestoreFlags.Replace);
-                    FbConnection.ClearAllPools();
-                    Migrador.Ejecutar(permitirCambios: true); // un respaldo antiguo se pone al día
-                }
-                catch (FbException ex) when (ex.Message.Contains("could not drop database"))
-                {
-                    // Otro equipo se conectó justo ahora: Firebird no tocó nada y ya puede haber ventas nuevas, no hay que volver atrás
-                    throw new ValidacionException("Otro equipo se conectó en ese momento. No se cambió nada: cierre Kexi en los demás equipos e intente de nuevo.");
-                }
-                catch (Exception ex)
-                {
-                    avance("Algo falló. Volviendo a los datos que había...");
-                    VolverAtras(seguridad, real, ex);
-                }
-                return seguridad;
+                Db.Pausada = true;
+                try { return RestaurarSinPausa(respaldo, carpetaSeguridad, avance); }
+                finally { Db.Pausada = false; }
             }
+        }
+
+        private static string RestaurarSinPausa(string respaldo, string carpetaSeguridad, Action<string> avance)
+        {
+            avance("Revisando el archivo...");
+            var info = Revisar(respaldo);
+            if (info.Esquema > Migrador.VersionPrograma)
+                throw new ValidacionException($"Ese respaldo es de un Kexi más nuevo ({info.VersionKexi}). Actualice Kexi antes de restaurarlo.");
+            string real;
+            using (var cn = Db.Abrir()) real = cn.ExecuteScalar<string>("SELECT MON$DATABASE_NAME FROM MON$DATABASE");
+            ExigirNadieConectado();
+
+            avance("Probando el respaldo en una base aparte...");
+            var prueba = Regex.Replace(real, @"\.[^.\\/]*$", "") + "_prueba_" + DateTime.Now.ToString("yyyyMMddHHmmss") + ".fdb";
+            try
+            {
+                Enviar(respaldo, prueba, FbRestoreFlags.Create);
+                using (var cn = new FbConnection(Db.CadenaPara(prueba)))
+                {
+                    cn.Open();
+                    if (cn.ExecuteScalar<int>("SELECT MAX(VERSION) FROM VERSION_ESQUEMA") != info.Esquema ||
+                        cn.ExecuteScalar<int>("SELECT COUNT(*) FROM PRODUCTOS") < info.Productos ||
+                        cn.ExecuteScalar<int>("SELECT COUNT(*) FROM VENTAS") < info.Ventas ||
+                        cn.ExecuteScalar<int>("SELECT COUNT(*) FROM USUARIOS WHERE ROL = 'ADMIN' AND ACTIVO") == 0)
+                        throw new ValidacionException("El respaldo no trae todos los datos. No se cambió nada: use otro.");
+                }
+            }
+            catch (FbException ex) when (ex.ErrorCode == 335544352) // isc_no_priv
+            {
+                throw new FaltaPermisoException();
+            }
+            finally
+            {
+                // Si no alcanzó a crearse, la librería falla de varias formas: no debe tapar el error verdadero
+                try { FbConnection.DropDatabase(Db.CadenaPara(prueba)); } catch (Exception) { }
+            }
+
+            avance("Guardando una copia de los datos actuales...");
+            var seguridad = Crear(carpetaSeguridad, TipoRespaldo.AntesDeRestaurar);
+
+            avance("Restaurando. No apague el equipo...");
+            ExigirNadieConectado();
+            try
+            {
+                Enviar(respaldo, real, FbRestoreFlags.Replace);
+                FbConnection.ClearAllPools();
+                Migrador.Ejecutar(permitirCambios: true); // un respaldo antiguo se pone al día
+            }
+            catch (FbException ex) when (ex.Message.Contains("could not drop database"))
+            {
+                // Otro equipo se conectó justo ahora: Firebird no tocó nada y ya puede haber ventas nuevas, no hay que volver atrás
+                throw new ValidacionException("Otro equipo se conectó en ese momento. No se cambió nada: cierre Kexi en los demás equipos e intente de nuevo.");
+            }
+            catch (Exception ex)
+            {
+                avance("Algo falló. Volviendo a los datos que había...");
+                VolverAtras(seguridad, real, ex);
+            }
+            return seguridad;
         }
 
         private static void VolverAtras(string seguridad, string real, Exception causa)

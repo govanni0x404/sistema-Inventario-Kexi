@@ -4,6 +4,7 @@ using System.Globalization;
 using System.Reflection;
 using System.Windows.Forms;
 using Kexi.Core;
+using Kexi.Data;
 
 namespace Kexi.App
 {
@@ -33,6 +34,14 @@ namespace Kexi.App
             {
                 Cursor.Current = cursor;
                 Aviso(w, ex.Message);
+            }
+            catch (Exception ex) when (Db.EsRed(ex))
+            {
+                Cursor.Current = cursor;
+                Db.OlvidarConexiones(); // al reintentar se conecta de nuevo
+                MessageBox.Show(w, (ex is SinConexionException ? ex.Message : "No hay conexión con la Caja principal.") +
+                    "\n\nRevise el cable o el wifi, y que la Caja esté encendida. Lo que tiene en pantalla no se pierde.",
+                    "Kexi - Sin conexión", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             }
             catch (Exception ex)
             {

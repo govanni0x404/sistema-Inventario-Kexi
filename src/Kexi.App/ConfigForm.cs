@@ -87,6 +87,10 @@ namespace Kexi.App
             t.Controls.Add(c, 1, fila);
         }
 
+        private static bool EsEsteEquipo(string servidor) =>
+            servidor.Equals("localhost", StringComparison.OrdinalIgnoreCase) || servidor.StartsWith("127.") || servidor == "::1" ||
+            servidor.Equals(Environment.MachineName, StringComparison.OrdinalIgnoreCase) || RedLocal.Direcciones().Contains(servidor);
+
         private ConfigEquipo LeerFormulario() => new ConfigEquipo
         {
             Modo = _rbCaja.Checked ? ModoEquipo.Caja : ModoEquipo.Secundario,
@@ -126,6 +130,13 @@ namespace Kexi.App
             if (_txtServidor.Text.Trim().Length == 0 || _txtRuta.Text.Trim().Length == 0)
             {
                 MessageBox.Show("Ingrese el servidor y la base de datos.", "Kexi", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+            if (_rbSecundario.Checked && EsEsteEquipo(_txtServidor.Text.Trim()))
+            {
+                MessageBox.Show("Un equipo secundario debe tener la dirección de la Caja, no la suya.\n\n" +
+                    "En la Caja, abra Configuración → Conectar otro equipo: ahí aparece la dirección.", "Kexi", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                _txtServidor.Focus();
                 return;
             }
             if (!Probar() &&
