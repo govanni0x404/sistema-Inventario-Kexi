@@ -9,7 +9,7 @@ namespace Kexi.App
     internal static class Program
     {
         [STAThread]
-        private static void Main()
+        private static int Main(string[] args)
         {
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
@@ -17,6 +17,13 @@ namespace Kexi.App
             Application.ThreadException += (s, e) => MostrarError(e.Exception);
             AppDomain.CurrentDomain.UnhandledException += (s, e) => MostrarError(e.ExceptionObject as Exception);
 
+            if (Instalacion.Atender(args) is int codigo) return codigo;
+            Iniciar();
+            return 0;
+        }
+
+        private static void Iniciar()
+        {
             // Solo una instancia de Kexi abierta por equipo
             using (var mutex = new Mutex(true, "Kexi_Instancia_Unica", out bool esPrimera))
             {

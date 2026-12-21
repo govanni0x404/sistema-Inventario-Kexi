@@ -6,3 +6,5 @@ obj/
 *.fdb
 *.fbk
 publish/
+instalador/cache/
+instalador/salida/

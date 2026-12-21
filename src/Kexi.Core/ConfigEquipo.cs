@@ -16,8 +16,8 @@ namespace Kexi.Core
     {
         public ModoEquipo Modo { get; set; } = ModoEquipo.Caja;
         public string Servidor { get; set; } = "localhost";
-        public int Puerto { get; set; } = 3050;
-        public string RutaBd { get; set; } = "kexi.fdb";
+        public int Puerto { get; set; } = 3055;
+        public string RutaBd { get; set; } = "kexi";
         public string Usuario { get; set; } = "KEXI";
         public string Clave { get; set; } = "";
         public string NombreEquipo { get; set; } = Environment.MachineName;

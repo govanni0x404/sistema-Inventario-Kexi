@@ -84,7 +84,8 @@ namespace Kexi.App
             Dato(t, "Puerto:", cfg.Puerto.ToString());
             Dato(t, "Base de datos:", cfg.RutaBd);
             Dato(t, "Usuario BD:", cfg.Usuario);
-            Dato(t, "Clave BD:", "La misma de esta Caja");
+            var clave = Dato(t, "Clave BD:", cfg.Clave);
+            clave.UseSystemPasswordChar = true;
             var otras = ips.Count > 1 ? $"Si con {ips[0]} no conecta, pruebe con: {string.Join(", ", ips.Skip(1))}\n\n" : "";
             Ui.Completo(t, new Label
             {
@@ -99,12 +100,18 @@ namespace Kexi.App
             btn.DialogResult = DialogResult.Cancel;
             CancelButton = btn;
             Controls.Add(t);
-            Controls.Add(Ui.BarraBotones(btn));
+            var btnVer = Ui.Boton("Mostrar clave", 130);
+            btnVer.Click += (s, e) =>
+            {
+                clave.UseSystemPasswordChar = !clave.UseSystemPasswordChar;
+                btnVer.Text = clave.UseSystemPasswordChar ? "Mostrar clave" : "Ocultar clave";
+            };
+            Controls.Add(Ui.BarraBotones(btn, btnVer));
             Shown += (s, e) => btn.Focus();
         }
 
         // Casillas de solo lectura: se pueden copiar
-        private static void Dato(TableLayoutPanel t, string etiqueta, string valor) =>
+        private static TextBox Dato(TableLayoutPanel t, string etiqueta, string valor) =>
             Ui.Campo(t, etiqueta, new TextBox { Text = valor, ReadOnly = true, Font = Estilo.Negrita });
     }
 }

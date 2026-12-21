@@ -19,5 +19,14 @@ base de datos `/var/lib/firebird/data/kexi.fdb`, usuario `KEXI`, clave `kexi_dev
 
 Usuario inicial del sistema: `admin` / `admin` (obliga a cambiar la clave).
 
+## Instalador
+```
+powershell -ExecutionPolicy Bypass -File instalador\construir.ps1
+```
+Deja `instalador\salida\Kexi-Instalador-X.Y.Z.exe`. La primera vez descarga Firebird 3 e Inno Setup y comprueba su huella.
+En la Caja instala un Firebird propio (servicio `FirebirdServerKexi`, puerto 3055, claves al azar). Los datos quedan en
+`C:\ProgramData\Kexi` y no se borran al actualizar ni al desinstalar. Si algo falla: `C:\ProgramData\Kexi\instalacion.log`.
+En Windows 7 hace falta .NET Framework 4.8 (si `ndp48-*.exe` está junto al instalador, se instala solo).
+
 ## Versión
 Se cambia en `Directory.Build.props` (`<Version>`) y se muestra abajo a la derecha.
