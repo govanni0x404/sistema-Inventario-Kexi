@@ -1,5 +1,6 @@
 using System;
 using System.Drawing;
+using System.Threading.Tasks;
 using System.Windows.Forms;
 using Kexi.Core;
 using Kexi.Data;
@@ -13,6 +14,9 @@ namespace Kexi.App
         private readonly ToolStripStatusLabel _lblConexion = new ToolStripStatusLabel();
         private readonly ToolStripStatusLabel _lblUsuario = new ToolStripStatusLabel();
         private readonly ToolStripStatusLabel _lblVersion = new ToolStripStatusLabel();
+        private readonly ToolStripStatusLabel _lblRespaldo = new ToolStripStatusLabel { Margin = new Padding(20, 0, 0, 0) };
+        private readonly Timer _timerRespaldo = new Timer { Interval = 3000 };
+        private bool _respaldando;
         private readonly Label _lblNegocio = new Label();
         private readonly LinkLabel _lblStockBajo = new LinkLabel();
 
@@ -35,6 +39,13 @@ namespace Kexi.App
 
             Load += (s, e) => RefrescarDatos();
             Activated += (s, e) => RefrescarResumen();
+            if (cfg.Modo == ModoEquipo.Caja)
+            {
+                // Poco después de abrir y luego cada 10 minutos: si Kexi queda abierto de noche, igual respalda al otro día
+                _timerRespaldo.Tick += (s, e) => { _timerRespaldo.Interval = 600_000; RespaldoDiario(); };
+                _timerRespaldo.Start();
+            }
+            FormClosed += (s, e) => _timerRespaldo.Dispose();
         }
 
         private MenuStrip CrearMenu()
@@ -87,6 +98,7 @@ namespace Kexi.App
             {
                 config.DropDownItems.Add(Item("Datos del negocio...", Keys.None, () => Abrir(new NegocioForm(), refrescar: true)));
                 config.DropDownItems.Add(Item("Usuarios...", Keys.None, () => Abrir(new UsuariosForm())));
+                if (_cfg.Modo == ModoEquipo.Caja) config.DropDownItems.Add(Item("Respaldos...", Keys.None, AbrirRespaldos));
                 config.DropDownItems.Add(Item("Conexión a la base de datos...", Keys.None, AbrirConfigConexion));
                 config.DropDownItems.Add(new ToolStripSeparator());
             }
@@ -159,14 +171,14 @@ namespace Kexi.App
 
         private StatusStrip CrearBarraEstado()
         {
-            var barra = new StatusStrip { Font = Estilo.Normal, SizingGrip = false };
+            var barra = new StatusStrip { Font = Estilo.Normal, SizingGrip = false, ShowItemToolTips = true };
             var espacio = new ToolStripStatusLabel { Spring = true };
             _lblUsuario.Text = $"Usuario: {Sesion.Usuario.Nombre} ({Roles.Nombre(Sesion.Usuario.Rol)})";
             _lblUsuario.Margin = new Padding(20, 0, 0, 0);
             // Versión del sistema en la esquina inferior derecha
             _lblVersion.Text = VersionApp.Texto;
             _lblVersion.ForeColor = Estilo.TextoSuave;
-            barra.Items.AddRange(new ToolStripItem[] { _lblConexion, _lblUsuario, espacio, _lblVersion });
+            barra.Items.AddRange(new ToolStripItem[] { _lblConexion, _lblUsuario, _lblRespaldo, espacio, _lblVersion });
             return barra;
         }
 
@@ -200,6 +212,50 @@ namespace Kexi.App
             {
                 _lblStockBajo.Visible = false; // sin conexión: lo indica la barra de estado
             }
+        }
+
+        private void AbrirRespaldos()
+        {
+            bool restaurado;
+            using (var f = new RespaldosForm())
+            {
+                f.ShowDialog(this);
+                restaurado = f.Restaurado;
+            }
+            if (restaurado)
+            {
+                CerrarSesionSolicitada = true; // los usuarios pueden ser otros: se vuelve al login
+                Close();
+            }
+            else RespaldoDiario();
+        }
+
+        /// <summary>Respaldo automático en segundo plano: se puede seguir vendiendo mientras tanto.</summary>
+        private async void RespaldoDiario()
+        {
+            var cfg = ConfigEquipo.Actual;
+            if (_respaldando) return;
+            if (!cfg.RespaldoAutomatico) { MostrarRespaldo("Respaldo automático desactivado", true); return; }
+            _respaldando = true;
+            string texto;
+            bool error = false;
+            try
+            {
+                var r = await Task.Run(() => RespaldoRepo.Diario(cfg.CarpetaRespaldos, cfg.CarpetaCopia));
+                texto = $"Respaldo de hoy: {r.Fecha:HH:mm}";
+            }
+            catch (ValidacionException ex) { texto = ex.Message; error = true; }
+            catch (Exception ex) { texto = "No se pudo hacer el respaldo de hoy: " + ex.Message; error = true; }
+            _respaldando = false;
+            if (!IsDisposed) MostrarRespaldo(texto, error);
+        }
+
+        private void MostrarRespaldo(string texto, bool error)
+        {
+            texto = texto.Replace("\r", "").Replace("\n", " ");
+            _lblRespaldo.ToolTipText = texto;
+            _lblRespaldo.Text = texto.Length > 90 ? texto.Substring(0, 90) + "..." : texto;
+            _lblRespaldo.ForeColor = error ? Estilo.Error : Estilo.TextoSuave;
         }
 
         private void AbrirConfigConexion()

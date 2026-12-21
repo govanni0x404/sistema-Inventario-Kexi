@@ -19,11 +19,11 @@ namespace Kexi.App
         private readonly TextBox _txtEquipo = new TextBox();
         private readonly Label _lblEstado = new Label { AutoSize = false, Height = 40 };
 
-        private readonly int _anchoPapel;
+        private readonly ConfigEquipo _original;
 
         public ConfigForm(ConfigEquipo cfg)
         {
-            _anchoPapel = cfg.AnchoPapel;
+            _original = cfg;
             Text = "Kexi - Configuración de conexión";
             Font = Estilo.Normal;
             FormBorderStyle = FormBorderStyle.FixedDialog;
@@ -95,7 +95,10 @@ namespace Kexi.App
             RutaBd = _txtRuta.Text.Trim(),
             Usuario = _txtUsuario.Text.Trim(),
             Clave = _txtClave.Text,
-            AnchoPapel = _anchoPapel,
+            AnchoPapel = _original.AnchoPapel,
+            RespaldoAutomatico = _original.RespaldoAutomatico,
+            CarpetaRespaldos = _original.CarpetaRespaldos,
+            CarpetaCopia = _original.CarpetaCopia,
             NombreEquipo = _txtEquipo.Text.Trim().Length > 0 ? _txtEquipo.Text.Trim() : Environment.MachineName
         };
 

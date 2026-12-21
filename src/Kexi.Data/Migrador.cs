@@ -59,6 +59,9 @@ namespace Kexi.Data
             return aplicados;
         }
 
+        /// <summary>Versión del esquema que usa este programa.</summary>
+        public static int VersionPrograma => LeerScripts().Max(s => s.version);
+
         private static bool ExisteTablaVersion(FbConnection cn)
         {
             using (var cmd = new FbCommand(

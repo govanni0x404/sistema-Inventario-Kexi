@@ -7,6 +7,11 @@
     <PackageReference Include="Dapper" Version="2.1.35" />
   </ItemGroup>
   <ItemGroup>
+    <!-- Respaldos en .zip -->
+    <Reference Include="System.IO.Compression" />
+    <Reference Include="System.IO.Compression.FileSystem" />
+  </ItemGroup>
+  <ItemGroup>
     <!-- Los scripts SQL van dentro del .dll para que la app cree/actualice la BD sola -->
     <EmbeddedResource Include="Scripts\*.sql" />
   </ItemGroup>

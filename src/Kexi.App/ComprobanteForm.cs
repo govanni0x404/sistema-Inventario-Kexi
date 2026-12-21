@@ -111,9 +111,9 @@ namespace Kexi.App
         private void CambiarAncho()
         {
             Armar();
-            ConfigEquipo.Actual.AnchoPapel = _ticket.AnchoPapelMm;
+            int ancho = _ticket.AnchoPapelMm;
             // Se recuerda para la próxima vez; si Windows no deja escribir el archivo, igual sirve por hoy
-            try { ConfigEquipo.Actual.Guardar(); }
+            try { ConfigEquipo.Modificar(c => c.AnchoPapel = ancho); }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException) { }
         }
 

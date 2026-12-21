@@ -40,6 +40,15 @@ namespace Kexi.Data
             return b.ToString();
         }
 
+        /// <summary>Cadena sin reutilizar conexiones, para respaldar y restaurar. ruta null = la base en uso.</summary>
+        internal static string CadenaPara(string ruta)
+        {
+            if (_cadena == null) throw new InvalidOperationException("La base de datos no está configurada.");
+            var b = new FbConnectionStringBuilder(_cadena) { Pooling = false };
+            if (ruta != null) b.Database = ruta;
+            return b.ToString();
+        }
+
         public static FbConnection Abrir()
         {
             if (_cadena == null) throw new InvalidOperationException("La base de datos no está configurada.");

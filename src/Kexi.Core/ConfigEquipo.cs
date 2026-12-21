@@ -25,15 +25,33 @@ namespace Kexi.Core
         /// <summary>Ancho del papel del comprobante en este equipo: 58 u 80 mm.</summary>
         public int AnchoPapel { get; set; } = 80;
 
+        /// <summary>Respaldo diario; solo lo hace la Caja principal.</summary>
+        public bool RespaldoAutomatico { get; set; } = true;
+        public string CarpetaRespaldos { get; set; } = Path.Combine(Carpeta, "Respaldos");
+        /// <summary>Segunda copia de cada respaldo (pendrive, otro disco). Vacía = no se copia.</summary>
+        public string CarpetaCopia { get; set; } = "";
+
         /// <summary>Configuración en uso mientras el programa está abierto.</summary>
         public static ConfigEquipo Actual { get; set; }
 
-        public static string Carpeta =>
+        public static string Carpeta { get; set; } =
             Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "Kexi");
 
         public static string RutaArchivo => Path.Combine(Carpeta, "kexi.ini");
 
         public static bool Existe => File.Exists(RutaArchivo);
+
+        /// <summary>
+        /// Cambia algo de la configuración en uso y lo guarda. Parte de lo que hay en el archivo, para no
+        /// pisar una conexión recién cambiada que todavía espera el reinicio.
+        /// </summary>
+        public static void Modificar(Action<ConfigEquipo> cambio)
+        {
+            cambio(Actual);
+            var guardada = Existe ? Cargar() : Actual;
+            cambio(guardada);
+            guardada.Guardar();
+        }
 
         public static ConfigEquipo Cargar()
         {
@@ -55,6 +73,9 @@ namespace Kexi.Core
             if (valores.TryGetValue("Clave", out var c)) cfg.Clave = Descifrar(c);
             if (valores.TryGetValue("NombreEquipo", out var n) && n.Length > 0) cfg.NombreEquipo = n;
             if (valores.TryGetValue("AnchoPapel", out var a) && a == "58") cfg.AnchoPapel = 58;
+            if (valores.TryGetValue("RespaldoAutomatico", out var ra)) cfg.RespaldoAutomatico = ra != "NO";
+            if (valores.TryGetValue("CarpetaRespaldos", out var cr) && cr.Length > 0) cfg.CarpetaRespaldos = cr;
+            if (valores.TryGetValue("CarpetaCopia", out var cc)) cfg.CarpetaCopia = cc;
             return cfg;
         }
 
@@ -71,6 +92,9 @@ namespace Kexi.Core
             sb.AppendLine($"Clave={Cifrar(Clave)}");
             sb.AppendLine($"NombreEquipo={NombreEquipo}");
             sb.AppendLine($"AnchoPapel={AnchoPapel}");
+            sb.AppendLine($"RespaldoAutomatico={(RespaldoAutomatico ? "SI" : "NO")}");
+            sb.AppendLine($"CarpetaRespaldos={CarpetaRespaldos}");
+            sb.AppendLine($"CarpetaCopia={CarpetaCopia}");
             File.WriteAllText(RutaArchivo, sb.ToString(), Encoding.UTF8);
         }
 
