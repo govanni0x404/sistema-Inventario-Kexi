@@ -73,8 +73,14 @@ namespace Kexi.App
                 menu.Items.Add(inventario);
             }
 
-            foreach (var nombre in new[] { "Reportes" })
-                menu.Items.Add(new ToolStripMenuItem(nombre) { Enabled = false, ToolTipText = "Disponible en una próxima versión" });
+            if (u.EsAdmin) // muestran costos y ganancias
+            {
+                var reportes = new ToolStripMenuItem("Reportes");
+                reportes.DropDownItems.Add(Item("Ventas por día", Keys.F5, () => Abrir(new ReportesForm(TipoReporte.VentasPorDia))));
+                reportes.DropDownItems.Add(Item("Productos más vendidos", Keys.None, () => Abrir(new ReportesForm(TipoReporte.ProductosMasVendidos))));
+                reportes.DropDownItems.Add(Item("Valor del inventario", Keys.None, () => Abrir(new ReportesForm(TipoReporte.ValorInventario))));
+                menu.Items.Add(reportes);
+            }
 
             var config = new ToolStripMenuItem("Configuración");
             if (u.EsAdmin)
@@ -139,7 +145,7 @@ namespace Kexi.App
             {
                 Text = (Sesion.Usuario.PuedeVender ? "F2 = Vender   ·   F4 = Ventas y devoluciones   ·   F11 = Caja   ·   " : "") + (Sesion.Usuario.PuedeEditarCatalogo
                     ? "F3 = Productos   ·   F6 = Entrada   ·   F7 = Historial   ·   F8 = Salida   ·   F9 = Conteo"
-                    : "F3 = Productos"),
+                    : "F3 = Productos") + (Sesion.Usuario.EsAdmin ? "   ·   F5 = Reportes" : ""),
                 ForeColor = Estilo.TextoSuave, Dock = DockStyle.Top, Height = 30,
                 TextAlign = ContentAlignment.MiddleCenter
             };

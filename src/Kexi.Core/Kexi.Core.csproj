@@ -2,5 +2,6 @@
   <!-- Lógica común sin dependencias: RUT, pesos chilenos, configuración, claves -->
   <ItemGroup>
     <Reference Include="System.Security" />
+    <Reference Include="System.IO.Compression" />
   </ItemGroup>
 </Project>

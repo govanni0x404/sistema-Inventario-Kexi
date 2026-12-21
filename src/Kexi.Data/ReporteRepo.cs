@@ -1,0 +1,249 @@
+using System;
+using System.Collections.Generic;
+using System.Data;
+using System.Linq;
+using Dapper;
+using Kexi.Core;
+
+namespace Kexi.Data
+{
+    /// <summary>
+    /// Reportes. No guardan nada: se calculan desde las ventas y las notas de crédito, con las mismas
+    /// reglas de los comprobantes. Cada devolución cuenta en el día en que se hizo, no en el de la venta.
+    /// </summary>
+    public static class ReporteRepo
+    {
+        private class Linea
+        {
+            public int VentaId { get; set; }
+            public DateTime Fecha { get; set; }
+            public long DescuentoVenta { get; set; }
+            public decimal IvaPorcentaje { get; set; }
+            public int Id { get; set; }
+            public int ProductoId { get; set; }
+            public decimal Cantidad { get; set; }
+            public decimal Factor { get; set; }
+            public long PrecioUnitario { get; set; }
+            public long Descuento { get; set; }
+            public long CostoUnitario { get; set; }
+            public bool AfectoIva { get; set; }
+        }
+
+        private class LineaDevuelta
+        {
+            public int NotaId { get; set; }
+            public DateTime Fecha { get; set; }
+            public bool DevuelveStock { get; set; }
+            public int LineaId { get; set; }
+            public decimal Cantidad { get; set; }
+            public decimal Previa { get; set; }
+        }
+
+        private class ProductoReporte
+        {
+            public int Id { get; set; }
+            public string Nombre { get; set; }
+            public string CodigoBarras { get; set; }
+            public string Categoria { get; set; }
+            public bool EsPeso { get; set; }
+            public decimal Stock { get; set; }
+            public long Costo { get; set; }
+            public long PrecioVenta { get; set; }
+            public string Unidad => EsPeso ? "kg" : "un.";
+        }
+
+        private const string SelectLineas =
+            "SELECT v.ID AS VENTA_ID, v.FECHA, v.DESCUENTO AS DESCUENTO_VENTA, v.IVA_PORCENTAJE, d.ID, d.PRODUCTO_ID, d.CANTIDAD, d.FACTOR, " +
+            "d.PRECIO_UNITARIO, d.DESCUENTO, d.COSTO_UNITARIO, d.AFECTO_IVA FROM VENTAS v JOIN VENTA_DETALLE d ON d.VENTA_ID = v.ID ";
+
+        private const string SelectProductos =
+            "SELECT p.ID, p.NOMBRE, cp.CODIGO_BARRAS, c.NOMBRE AS CATEGORIA, (p.TIPO_VENTA = 'PESO') AS ES_PESO, p.STOCK, p.COSTO, p.PRECIO_VENTA " +
+            "FROM PRODUCTOS p LEFT JOIN CATEGORIAS c ON c.ID = p.CATEGORIA_ID " +
+            "LEFT JOIN PRODUCTO_CODIGOS cp ON cp.PRODUCTO_ID = p.ID AND cp.ES_PRINCIPAL ";
+
+        /// <summary>Todo lo vendido y devuelto entre dos días (ambos incluidos).</summary>
+        public static List<MovimientoVenta> Movimientos(DateTime desde, DateTime hasta)
+        {
+            using (var cn = Db.Abrir())
+            using (var tx = cn.BeginTransaction(IsolationLevel.Snapshot)) // una sola foto: aunque se venda mientras tanto, todo cuadra
+                return Movimientos(cn, tx, desde, hasta);
+        }
+
+        private static List<MovimientoVenta> Movimientos(IDbConnection cn, IDbTransaction tx, DateTime desde, DateTime hasta)
+        {
+            var rango = new { desde = desde.Date, hasta = hasta.Date.AddDays(1) };
+            var r = new List<MovimientoVenta>();
+
+            foreach (var venta in cn.Query<Linea>(SelectLineas + "WHERE v.FECHA >= @desde AND v.FECHA < @hasta", rango, tx).GroupBy(l => l.VentaId))
+            {
+                var pagado = Pagado(venta);
+                var movs = venta.OrderBy(l => l.Id).Select(l => new MovimientoVenta
+                {
+                    Fecha = l.Fecha, DocumentoId = l.VentaId, ProductoId = l.ProductoId, AfectoIva = l.AfectoIva,
+                    Unidades = l.Cantidad * l.Factor, Total = pagado[l.Id],
+                    Costo = Redondear(l.Cantidad * l.Factor * l.CostoUnitario), SinCosto = l.CostoUnitario == 0
+                }).ToList();
+                MovimientoVenta.RepartirIva(movs, venta.First().IvaPorcentaje);
+                r.AddRange(movs);
+            }
+
+            // Para saber cuánto se devolvió hay que mirar la venta original completa, aunque sea de otro mes
+            var origen = new Dictionary<int, (Linea linea, long pagado)>();
+            foreach (var venta in cn.Query<Linea>(SelectLineas +
+                "JOIN (SELECT DISTINCT n.VENTA_ID FROM NOTAS_CREDITO n WHERE n.FECHA >= @desde AND n.FECHA < @hasta) x ON x.VENTA_ID = v.ID", rango, tx).GroupBy(l => l.VentaId))
+            {
+                var pagado = Pagado(venta);
+                foreach (var l in venta) origen[l.Id] = (l, pagado[l.Id]);
+            }
+            foreach (var nota in cn.Query<LineaDevuelta>(
+                "SELECT n.ID AS NOTA_ID, n.FECHA, n.DEVUELVE_STOCK, d.VENTA_DETALLE_ID AS LINEA_ID, d.CANTIDAD, " +
+                "COALESCE((SELECT SUM(a.CANTIDAD) FROM NOTA_CREDITO_DETALLE a WHERE a.VENTA_DETALLE_ID = d.VENTA_DETALLE_ID AND a.NOTA_CREDITO_ID < n.ID), 0) AS PREVIA " +
+                "FROM NOTAS_CREDITO n JOIN NOTA_CREDITO_DETALLE d ON d.NOTA_CREDITO_ID = n.ID " +
+                "WHERE n.FECHA >= @desde AND n.FECHA < @hasta", rango, tx).GroupBy(l => l.NotaId))
+            {
+                var movs = nota.OrderBy(d => d.LineaId).Select(d =>
+                {
+                    var (l, pagado) = origen[d.LineaId];
+                    return new MovimientoVenta
+                    {
+                        Fecha = d.Fecha, EsNota = true, DocumentoId = d.NotaId, ProductoId = l.ProductoId, AfectoIva = l.AfectoIva,
+                        Unidades = -d.Cantidad * l.Factor, Total = -CalculoDevolucion.Monto(pagado, l.Cantidad, d.Previa, d.Cantidad),
+                        Costo = d.DevuelveStock ? -Redondear(d.Cantidad * l.Factor * l.CostoUnitario) : 0, SinCosto = l.CostoUnitario == 0
+                    };
+                }).ToList();
+                MovimientoVenta.RepartirIva(movs, origen[nota.First().LineaId].linea.IvaPorcentaje);
+                r.AddRange(movs);
+            }
+            return r;
+        }
+
+        public static Reporte VentasPorDia(DateTime desde, DateTime hasta)
+        {
+            var r = Nuevo("Ventas por día", desde, hasta);
+            r.Columnas.AddRange(new[]
+            {
+                new ColumnaReporte("Día", TipoColumna.Fecha, 11), new ColumnaReporte("Ventas", TipoColumna.Entero, 8),
+                new ColumnaReporte("Vendido", TipoColumna.Pesos, 12), new ColumnaReporte("Devuelto", TipoColumna.Pesos, 12),
+                new ColumnaReporte("Total", TipoColumna.Pesos, 12), new ColumnaReporte("Neto", TipoColumna.Pesos, 12),
+                new ColumnaReporte("IVA", TipoColumna.Pesos, 12), new ColumnaReporte("Exento", TipoColumna.Pesos, 12),
+                new ColumnaReporte("Ganancia", TipoColumna.Pesos, 12)
+            });
+            var movs = Movimientos(desde, hasta);
+            object[] Fila(object dia, ICollection<MovimientoVenta> g) => new[]
+            {
+                dia, g.Where(m => !m.EsNota).Select(m => m.DocumentoId).Distinct().Count(),
+                g.Where(m => !m.EsNota).Sum(m => m.Total), g.Where(m => m.EsNota).Sum(m => m.Total), g.Sum(m => m.Total),
+                g.Where(m => m.AfectoIva).Sum(m => m.SinIva), g.Sum(m => m.Iva), g.Where(m => !m.AfectoIva).Sum(m => m.Total),
+                g.Sum(m => m.Ganancia)
+            };
+            foreach (var g in movs.GroupBy(m => m.Fecha.Date).OrderBy(g => g.Key)) r.Filas.Add(Fila(g.Key, g.ToList()));
+            r.Totales = Fila("Total", movs);
+            r.Notas.Add("Las devoluciones se restan el día en que se hicieron. No incluye el redondeo del efectivo a $10.");
+            NotaGanancia(r, movs);
+            return r;
+        }
+
+        public static Reporte ProductosMasVendidos(DateTime desde, DateTime hasta)
+        {
+            var r = Nuevo("Productos más vendidos", desde, hasta);
+            r.Columnas.AddRange(new[]
+            {
+                new ColumnaReporte("Producto", TipoColumna.Texto, 38), new ColumnaReporte("Código", TipoColumna.Texto, 15),
+                new ColumnaReporte("Categoría", TipoColumna.Texto, 16), new ColumnaReporte("Cantidad", TipoColumna.Cantidad, 10),
+                new ColumnaReporte("Unidad", TipoColumna.Texto, 7), new ColumnaReporte("Total", TipoColumna.Pesos, 12),
+                new ColumnaReporte("Sin IVA", TipoColumna.Pesos, 12), new ColumnaReporte("Costo", TipoColumna.Pesos, 12),
+                new ColumnaReporte("Ganancia", TipoColumna.Pesos, 12), new ColumnaReporte("Margen", TipoColumna.Porcentaje, 8)
+            });
+            List<MovimientoVenta> movs;
+            Dictionary<int, ProductoReporte> productos;
+            using (var cn = Db.Abrir())
+            using (var tx = cn.BeginTransaction(IsolationLevel.Snapshot))
+            {
+                movs = Movimientos(cn, tx, desde, hasta);
+                productos = cn.Query<ProductoReporte>(SelectProductos, transaction: tx).ToDictionary(p => p.Id);
+            }
+            foreach (var g in movs.GroupBy(m => m.ProductoId).OrderByDescending(g => g.Sum(m => m.Total)).ThenBy(g => productos[g.Key].Nombre))
+            {
+                var p = productos[g.Key];
+                r.Filas.Add(new object[] { p.Nombre, p.CodigoBarras, p.Categoria, g.Sum(m => m.Unidades), p.Unidad }.Concat(Dinero(g.ToList())).ToArray());
+            }
+            r.Totales = new object[] { "Total", null, null, null, null }.Concat(Dinero(movs)).ToArray();
+            r.Notas.Add("Ya están restadas las devoluciones. Los packs se cuentan en unidades.");
+            NotaGanancia(r, movs);
+            return r;
+        }
+
+        /// <summary>Total, sin IVA, costo, ganancia y margen. Sin costo conocido, los tres últimos quedan vacíos.</summary>
+        private static object[] Dinero(ICollection<MovimientoVenta> g)
+        {
+            var conCosto = g.Where(m => !m.SinCosto).ToList();
+            long ganancia = conCosto.Sum(m => m.Ganancia), baseMargen = conCosto.Sum(m => m.SinIva);
+            return new object[]
+            {
+                g.Sum(m => m.Total), g.Sum(m => m.SinIva), conCosto.Count == 0 ? null : (object)conCosto.Sum(m => m.Costo),
+                conCosto.Count == 0 ? null : (object)ganancia, baseMargen <= 0 ? null : (object)Math.Round((decimal)ganancia / baseMargen, 4)
+            };
+        }
+
+        /// <summary>Lo que vale la mercadería que hay en este momento.</summary>
+        public static Reporte ValorInventario()
+        {
+            var r = new Reporte { Titulo = "Valor del inventario", Periodo = "Al " + DateTime.Now.ToString("dd-MM-yyyy HH:mm") };
+            r.Columnas.AddRange(new[]
+            {
+                new ColumnaReporte("Producto", TipoColumna.Texto, 38), new ColumnaReporte("Código", TipoColumna.Texto, 15),
+                new ColumnaReporte("Categoría", TipoColumna.Texto, 16), new ColumnaReporte("Stock", TipoColumna.Cantidad, 10),
+                new ColumnaReporte("Unidad", TipoColumna.Texto, 7), new ColumnaReporte("Costo neto", TipoColumna.Pesos, 11),
+                new ColumnaReporte("Valor al costo", TipoColumna.Pesos, 14), new ColumnaReporte("Precio venta", TipoColumna.Pesos, 12),
+                new ColumnaReporte("Valor a la venta", TipoColumna.Pesos, 15)
+            });
+            List<ProductoReporte> productos;
+            using (var cn = Db.Abrir())
+                productos = cn.Query<ProductoReporte>(SelectProductos + "WHERE p.STOCK <> 0 ORDER BY p.NOMBRE").ToList();
+            long costo = 0, venta = 0;
+            foreach (var p in productos)
+            {
+                // Un stock negativo es un error por corregir, no mercadería: vale $0
+                var hay = Math.Max(0, p.Stock);
+                long c = Redondear(hay * p.Costo), v = Redondear(hay * p.PrecioVenta);
+                costo += c;
+                venta += v;
+                r.Filas.Add(new object[] { p.Nombre, p.CodigoBarras, p.Categoria, p.Stock, p.Unidad, p.Costo == 0 ? null : (object)p.Costo,
+                    p.Costo == 0 ? null : (object)c, p.PrecioVenta, v });
+            }
+            r.Totales = new object[] { "Total", null, null, null, null, null, costo, null, venta };
+            r.Notas.Add("El costo es sin IVA y el precio de venta es con IVA.");
+            int sinCosto = productos.Count(p => p.Costo == 0 && p.Stock > 0), negativos = productos.Count(p => p.Stock < 0);
+            if (sinCosto > 0) r.Notas.Add($"{sinCosto} producto(s) no tienen costo: no suman en \"Valor al costo\". Puede escribirlo en Productos (F3).");
+            if (negativos > 0) r.Notas.Add($"{negativos} producto(s) tienen stock negativo: valen $0. Corríjalos con un conteo (F9).");
+            return r;
+        }
+
+        private static Reporte Nuevo(string titulo, DateTime desde, DateTime hasta)
+        {
+            if (desde.Date > hasta.Date) throw new ValidacionException("La fecha \"Desde\" debe ser anterior a \"Hasta\".");
+            return new Reporte
+            {
+                Titulo = titulo,
+                Periodo = desde.Date == hasta.Date ? $"{desde:dd-MM-yyyy}" : $"Del {desde:dd-MM-yyyy} al {hasta:dd-MM-yyyy}"
+            };
+        }
+
+        private static void NotaGanancia(Reporte r, List<MovimientoVenta> movs)
+        {
+            r.Notas.Add("Ganancia = venta sin IVA menos el costo que tenía el producto al venderlo.");
+            int n = movs.Where(m => m.SinCosto).Select(m => m.ProductoId).Distinct().Count();
+            if (n > 0) r.Notas.Add($"{n} producto(s) se vendieron sin tener costo: no cuentan en la ganancia.");
+        }
+
+        private static Dictionary<int, long> Pagado(IEnumerable<Linea> venta)
+        {
+            var v = new Venta { Descuento = venta.First().DescuentoVenta };
+            foreach (var l in venta)
+                v.Lineas.Add(new LineaVenta { Id = l.Id, Cantidad = l.Cantidad, PrecioUnitario = l.PrecioUnitario, Descuento = l.Descuento, AfectoIva = l.AfectoIva });
+            return CalculoDevolucion.PagadoPorLinea(v);
+        }
+
+        private static long Redondear(decimal x) => (long)Math.Round(x, 0, MidpointRounding.AwayFromZero);
+    }
+}
