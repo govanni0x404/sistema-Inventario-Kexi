@@ -8,7 +8,7 @@ namespace Kexi.App
     internal enum Icono
     {
         Ninguno, Inicio, Carrito, Caja, Lista, Persona, Producto, Bodega, Grafico, Ajustes, Salir, Guardar, Cerrar, Mas, Editar, Lupa,
-        Quitar, Activar, Imprimir, Documento, Volver, Entrada, Salida, Reloj, Alerta, Carpeta, Porcentaje, Ok, Candado, Conectar, Herramienta
+        Quitar, Activar, Imprimir, Documento, Volver, Entrada, Salida, Reloj, Alerta, Carpeta, Porcentaje, Ok, Candado, Conectar, Herramienta, Estrella
     }
 
     /// <summary>
@@ -47,7 +47,7 @@ namespace Kexi.App
         {
             ("Cerrar caja", Icono.Candado), ("Cerrar sesión", Icono.Salir), ("Cerrar", Icono.Cerrar), ("Cancelar", Icono.Cerrar),
             ("Guardar en Excel", Icono.Grafico), ("Guardar PDF", Icono.Documento), ("Guardar", Icono.Guardar), ("Registrar", Icono.Guardar),
-            ("Nuev", Icono.Mas), ("Agregar", Icono.Mas), ("Editar", Icono.Editar), ("Buscar", Icono.Lupa), ("Quitar", Icono.Quitar),
+            ("Nuev", Icono.Mas), ("Agregar", Icono.Mas), ("Editar", Icono.Editar), ("Buscar", Icono.Lupa), ("Favoritos", Icono.Estrella), ("Quitar", Icono.Quitar),
             ("Desactivar", Icono.Quitar), ("Activar", Icono.Activar), ("Imprimir", Icono.Imprimir), ("Ver documento", Icono.Documento),
             ("Volver", Icono.Volver), ("Devolver", Icono.Volver), ("Hacer devolución", Icono.Volver), ("Historial", Icono.Reloj),
             ("Elegir archivo", Icono.Carpeta), ("Elegir producto", Icono.Lupa), ("Elegir", Icono.Ok), ("Abrir carpeta", Icono.Carpeta),
@@ -87,6 +87,7 @@ namespace Kexi.App
                 case Icono.Mas: L(12, 5, 12, 19); L(5, 12, 19, 12); break;
                 case Icono.Herramienta: L(4.5f, 19.5f, 12.5f, 11.5f); L(16.5f, 3.6f, 12.6f, 5.5f, 11.6f, 9.4f, 14.6f, 12.4f, 18.5f, 11.4f, 20.4f, 7.5f, 17, 9, 15, 7, 16.5f, 3.6f); break;
                 case Icono.Editar: L(4, 20, 5, 15, 16, 4, 20, 8, 9, 19, 4, 20); break;
+                case Icono.Estrella: L(12, 3, 14.7f, 8.8f, 21, 9.5f, 16.3f, 13.8f, 17.6f, 20, 12, 16.9f, 6.4f, 20, 7.7f, 13.8f, 3, 9.5f, 9.3f, 8.8f, 12, 3); break;
                 case Icono.Lupa: C(10.5f, 10.5f, 6); L(15, 15, 20, 20); break;
                 case Icono.Quitar: L(5, 12, 19, 12); break;
                 case Icono.Activar: case Icono.Ok: L(5, 13, 10, 18, 19, 7); break;

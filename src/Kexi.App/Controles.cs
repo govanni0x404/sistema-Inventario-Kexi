@@ -61,10 +61,14 @@ namespace Kexi.App
     {
         private Aspecto _aspecto;
         private readonly int _icono;
+        private readonly Icono _fijo;
+        private bool _encima;
 
         /// <param name="altoIcono">0 = sin ícono.</param>
-        public BotonKexi(string texto, int altoIcono = 16)
+        /// <param name="fijo">Ícono a usar; si no se indica, sale del texto.</param>
+        public BotonKexi(string texto, int altoIcono = 16, Icono fijo = Icono.Ninguno)
         {
+            _fijo = fijo;
             _icono = altoIcono == 0 ? 0 : Estilo.Px(altoIcono);
             Text = texto;
             FlatStyle = FlatStyle.Flat;
@@ -86,17 +90,26 @@ namespace Kexi.App
             base.OnEnabledChanged(e);
         }
 
-        /// <summary>Apagado se dibuja aquí: Windows le pone un gris que en el tema oscuro no se lee.</summary>
+        protected override void OnMouseEnter(EventArgs e) { _encima = true; base.OnMouseEnter(e); }
+        protected override void OnMouseLeave(EventArgs e) { _encima = false; base.OnMouseLeave(e); }
+
+        /// <summary>
+        /// Con ícono se dibuja aquí: Windows deja el ícono y el texto corridos a la izquierda si el botón es ancho.
+        /// Apagado también: Windows le pone un gris que en el tema oscuro no se lee.
+        /// </summary>
         protected override void OnPaint(PaintEventArgs e)
         {
-            if (Enabled) { base.OnPaint(e); return; }
             var g = e.Graphics;
-            g.Clear(BackColor);
-            using (var p = new Pen(Estilo.Borde)) g.DrawRectangle(p, 0, 0, Width - 1, Height - 1);
+            if (Enabled && (Image == null || Image.Width + Estilo.Px(4) + TextRenderer.MeasureText(g, Text, Font).Width > Width)) { base.OnPaint(e); return; }
+            g.Clear(Enabled && _encima ? FlatAppearance.MouseOverBackColor : BackColor);
+            if (!Enabled || FlatAppearance.BorderSize > 0)
+                using (var p = new Pen(Estilo.Borde)) g.DrawRectangle(p, 0, 0, Width - 1, Height - 1);
+            if (Enabled && Focused && ShowFocusCues)
+                using (var p = new Pen(_aspecto == Aspecto.Normal ? Estilo.Acento : Color.White)) g.DrawRectangle(p, 2, 2, Width - 5, Height - 5);
             const TextFormatFlags f = TextFormatFlags.VerticalCenter | TextFormatFlags.HorizontalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis;
             int icono = Image == null ? 0 : Image.Width + Estilo.Px(4), texto = Math.Min(TextRenderer.MeasureText(g, Text, Font).Width, Width - icono), x = (Width - icono - texto) / 2;
             if (Image != null) g.DrawImage(Image, x, (Height - Image.Height) / 2, Image.Width, Image.Height);
-            TextRenderer.DrawText(g, Text, Font, new Rectangle(x + icono, 0, texto, Height), Estilo.Apagado, f);
+            TextRenderer.DrawText(g, Text, Font, new Rectangle(x + icono, 0, texto, Height), ForeColor, f);
         }
 
         // Un mismo botón puede cambiar de texto (Activar / Desactivar)
@@ -115,7 +128,7 @@ namespace Kexi.App
             FlatAppearance.BorderColor = Estilo.Borde;
             FlatAppearance.MouseOverBackColor = _aspecto == Aspecto.Cobrar ? Estilo.OkResalte : normal ? Estilo.Suave : Estilo.Actual.PrimarioResalte;
             FlatAppearance.MouseDownBackColor = FlatAppearance.MouseOverBackColor;
-            var icono = _icono == 0 ? Icono.Ninguno : Iconos.Para(Text);
+            var icono = _icono == 0 ? Icono.Ninguno : _fijo != Icono.Ninguno ? _fijo : Iconos.Para(Text);
             Image = icono == Icono.Ninguno ? null
                 : Iconos.Obtener(icono, !Enabled ? Estilo.Apagado : normal ? Estilo.Acento : Color.White, _icono);
         }

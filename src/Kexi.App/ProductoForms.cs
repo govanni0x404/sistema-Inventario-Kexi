@@ -125,7 +125,7 @@ namespace Kexi.App
         private readonly NumericUpDown _numCosto = Ui.Pesos();
         private readonly NumericUpDown _numPrecio = Ui.Pesos();
         private readonly CheckBox _chkIva = new CheckBox { Text = "Afecto a IVA", AutoSize = true };
-        private readonly CheckBox _chkBoton = new CheckBox { Text = "Mostrar como botón en el punto de venta", AutoSize = true, Margin = new Padding(24, 3, 3, 3) };
+        private readonly CheckBox _chkBoton = new CheckBox { Text = "Favorito (botón en el punto de venta)", AutoSize = true, Margin = new Padding(24, 3, 3, 3) };
         private readonly CheckBox _chkVence = new CheckBox { Text = "Tiene vencimiento (la fecha se anota al recibirlo)", AutoSize = true, Margin = new Padding(20, 4, 3, 3) };
         private readonly NumericUpDown _numMinimo = Ui.Cantidad(0);
         private readonly Label _lblCalculo = new Label { AutoSize = true, ForeColor = Estilo.TextoSuave };

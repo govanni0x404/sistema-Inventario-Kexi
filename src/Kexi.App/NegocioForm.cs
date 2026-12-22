@@ -11,7 +11,7 @@ namespace Kexi.App
     {
         public NegocioForm()
         {
-            Ui.EstiloDialogo(this, "Datos del negocio", 610, 510);
+            Ui.EstiloDialogo(this, "Datos del negocio", 610, 545);
             var t = Ui.Tabla(190);
             var nombre = Ui.Campo(t, "Nombre del negocio:", Ui.Texto(100));
             var rut = Ui.Campo(t, "RUT:", Ui.Texto(12));
@@ -20,6 +20,7 @@ namespace Kexi.App
             var telefono = Ui.Campo(t, "Teléfono:", Ui.Texto(30));
             var iva = Ui.Campo(t, "IVA (%):", new NumericUpDown { Minimum = 0, Maximum = 50, DecimalPlaces = 0 });
             var sinStock = Ui.Campo(t, "Vender sin stock:", new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList });
+            var letras = Ui.Campo(t, "Letras para buscar al vender:", new NumericUpDown { Minimum = 1, Maximum = 10, DecimalPlaces = 0 });
             var pie = Ui.Campo(t, "Mensaje al pie del comprobante:", Ui.Texto(200));
             var muestra = new PictureBox { Size = new Size(130, 72), SizeMode = PictureBoxSizeMode.Zoom, BackColor = Color.White, BorderStyle = BorderStyle.FixedSingle, Margin = new Padding(3) };
             var btnLogo = Ui.Boton("Elegir archivo...");
@@ -59,6 +60,7 @@ namespace Kexi.App
                 telefono.Text = ConfigNegocio.Obtener("NEGOCIO_TELEFONO");
                 iva.Value = decimal.Parse(ConfigNegocio.Obtener("IVA_PORCENTAJE", "19"), CultureInfo.InvariantCulture);
                 sinStock.SelectedIndex = ConfigNegocio.Obtener("PERMITIR_VENTA_SIN_STOCK", "NO") == "SI" ? 1 : 0;
+                letras.Value = ConfigNegocio.LetrasBuscar();
                 pie.Text = ConfigNegocio.Obtener("MENSAJE_PIE_COMPROBANTE");
                 MostrarLogo(LogoRepo.Obtener());
             });
@@ -81,7 +83,8 @@ namespace Kexi.App
                     ("NEGOCIO_NOMBRE", "Nombre", nombre.Text.Trim()), ("NEGOCIO_RUT", "RUT", rut.Text.Trim().Length > 0 ? Rut.Formatear(rut.Text) : ""),
                     ("NEGOCIO_GIRO", "Giro", giro.Text.Trim()), ("NEGOCIO_DIRECCION", "Dirección", direccion.Text.Trim()), ("NEGOCIO_TELEFONO", "Teléfono", telefono.Text.Trim()),
                     ("IVA_PORCENTAJE", "IVA %", ((int)iva.Value).ToString(CultureInfo.InvariantCulture)),
-                    ("PERMITIR_VENTA_SIN_STOCK", "Vender sin stock", sinStock.SelectedIndex == 1 ? "SI" : "NO"), ("MENSAJE_PIE_COMPROBANTE", "Mensaje al pie", pie.Text.Trim())
+                    ("PERMITIR_VENTA_SIN_STOCK", "Vender sin stock", sinStock.SelectedIndex == 1 ? "SI" : "NO"), (ConfigNegocio.ClaveLetrasBuscar, "Letras para buscar al vender", ((int)letras.Value).ToString(CultureInfo.InvariantCulture)),
+                    ("MENSAJE_PIE_COMPROBANTE", "Mensaje al pie", pie.Text.Trim())
                 }, logo, logoCambiado)))
                 {
                     DialogResult = DialogResult.OK;

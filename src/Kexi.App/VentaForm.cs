@@ -18,7 +18,17 @@ namespace Kexi.App
         private static Font FuenteTotal => Estilo.Fuente(36f, FontStyle.Bold);
 
         private readonly SesionCaja _sesion;
-        private readonly TextBox _txtEscanear = new TextBox { MaxLength = 150, Dock = DockStyle.Fill, Font = Estilo.Fuente(15f) };
+        private readonly TextBox _txtEscanear = new TextBox { MaxLength = 150, Font = Estilo.Fuente(15f) };
+        // Lista que se abre debajo de la casilla al escribir
+        private readonly DataGridView _sugeridos = Ui.Grilla();
+        private readonly Panel _marco = new Panel { Visible = false, Padding = new Padding(1), BackColor = Estilo.Primario };
+        private readonly Timer _timerLista = new Timer { Interval = 250 };
+        private List<Producto> _coincidencias = new List<Producto>();
+        private string _textoLista; // lo que se buscó para llenar la lista
+        private bool _conFlechas; // se movió por la lista: Enter elige esa fila
+        private int _letras = 3;
+        private static bool _verFavoritos = true; // se recuerda mientras Kexi esté abierto
+        private readonly BotonKexi _btnFavoritos = new BotonKexi("Favoritos (F3)") { TabStop = false };
         private readonly DataGridView _grilla = Ui.Grilla();
         private readonly Label _lblAviso = new Label { Dock = DockStyle.Bottom, Height = 34, TextAlign = ContentAlignment.MiddleLeft, Font = Estilo.Negrita, Padding = new Padding(8, 0, 0, 0) };
         private readonly Label _lblTotal = new Label { Dock = DockStyle.Fill, Font = FuenteTotal, ForeColor = Color.White, TextAlign = ContentAlignment.MiddleRight };
@@ -65,7 +75,7 @@ namespace Kexi.App
             var btnGuardar = BotonLateral("Guardar (F8)", 40);
             var btnDescuento = BotonLateral("Descuento (F5)", 40);
             var btnCliente = BotonLateral("Cliente (F6)", 40);
-            var btnBuscar = BotonLateral("Buscar (F4)", 40);
+            var btnBuscar = new BotonKexi("F4", 18, Icono.Lupa) { TabStop = false, AccessibleName = "Buscar en todos los productos" };
             var btnQuitar = BotonLateral("Quitar (Supr)", 40);
             var btnSalir = BotonLateral("Salir (Esc)", 40);
             // Dock.Top apila al revés: el último agregado queda arriba
@@ -73,7 +83,7 @@ namespace Kexi.App
             total.Controls.Add(_lblTotal);
             total.Controls.Add(new Label { Text = "TOTAL", Dock = DockStyle.Top, Height = 24, ForeColor = Estilo.Actual.LateralSuave, TextAlign = ContentAlignment.MiddleRight });
             // Los botones secundarios van de a dos por fila
-            var secundarios = new[] { btnBuscar, btnQuitar, btnCliente, btnDescuento, btnGuardar, _btnPendientes, _btnLista, btnSalir };
+            var secundarios = new[] { btnCliente, btnDescuento, btnGuardar, _btnPendientes, btnQuitar, btnSalir, _btnLista };
             var tabla = new TableLayoutPanel { Dock = DockStyle.Top, ColumnCount = 2, RowCount = (secundarios.Length + 1) / 2, Height = (secundarios.Length + 1) / 2 * 46 };
             for (int i = 0; i < 2; i++) tabla.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
             for (int i = 0; i < tabla.RowCount; i++) tabla.RowStyles.Add(new RowStyle(SizeType.Percent, 100f / tabla.RowCount));
@@ -83,6 +93,8 @@ namespace Kexi.App
                 secundarios[i].Margin = new Padding(i % 2 == 0 ? 0 : 3, 3, i % 2 == 0 ? 3 : 0, 3);
                 tabla.Controls.Add(secundarios[i], i % 2, i / 2);
             }
+            _btnLista.Margin = new Padding(0, 3, 0, 3);
+            tabla.SetColumnSpan(_btnLista, 2);
             foreach (var c in new Control[] { tabla, btnCobrar, _lblDetalle, total })
             {
                 derecha.Controls.Add(c);
@@ -93,11 +105,24 @@ namespace Kexi.App
 
             // ---- Izquierda: escaneo y lista ----
             var arriba = new Panel { Dock = DockStyle.Top, Height = 78, Padding = new Padding(12, 8, 12, 6) };
-            arriba.Controls.Add(_txtEscanear);
+            var fila = new Panel { Dock = DockStyle.Fill };
+            fila.Controls.AddRange(new Control[] { _txtEscanear, btnBuscar, _btnFavoritos });
+            fila.Layout += (s, e) =>
+            {
+                int alto = _txtEscanear.Height, junto = Estilo.Px(8), lupa = Estilo.Px(70), favoritos = Estilo.Px(140);
+                _btnFavoritos.SetBounds(fila.Width - favoritos, 0, favoritos, alto);
+                btnBuscar.SetBounds(_btnFavoritos.Left - junto - lupa, 0, lupa, alto);
+                _txtEscanear.SetBounds(0, 0, btnBuscar.Left - junto, alto);
+            };
+            arriba.Controls.Add(fila);
+            var ayuda = new ToolTip();
+            ayuda.SetToolTip(btnBuscar, "Buscar en todos los productos (F4)");
+            ayuda.SetToolTip(_btnFavoritos, "Mostrar u ocultar los productos favoritos (F3)");
+            FormClosed += (s, e) => ayuda.Dispose();
             arriba.Controls.Add(new Label
             {
                 Dock = DockStyle.Top, Height = 24, ForeColor = Estilo.TextoSuave,
-                Text = "Escanee o escriba el nombre y presione Enter.  Para llevar varios: 3*código"
+                Text = "Escanee, o escriba el nombre y elija de la lista.  Para llevar varios: 3*código"
             });
 
             _grilla.ReadOnly = false;
@@ -117,6 +142,8 @@ namespace Kexi.App
             centro.Controls.Add(_grilla);
             centro.Controls.Add(_botones);
             centro.Controls.Add(_lblAviso);
+            PrepararLista(fila);
+            Controls.Add(_marco); // primero: queda encima de lo demás
             Controls.Add(centro);
             Controls.Add(arriba);
             Controls.Add(derecha);
@@ -131,7 +158,8 @@ namespace Kexi.App
             _btnLista.Visible = false; // aparece solo si hay listas
             _btnLista.Click += (s, e) => ElegirLista();
             btnCliente.Click += (s, e) => ElegirCliente();
-            btnBuscar.Click += (s, e) => BuscarEnLista(_txtEscanear.Text, 1);
+            btnBuscar.Click += (s, e) => BuscarEnVentana();
+            _btnFavoritos.Click += (s, e) => AlternarFavoritos();
             btnQuitar.Click += (s, e) => Quitar();
             btnSalir.Click += (s, e) => Close();
             _grilla.CellEndEdit += (s, e) => CeldaEditada(e.RowIndex, e.ColumnIndex);
@@ -140,7 +168,7 @@ namespace Kexi.App
                 if (_grilla.Rows.Count > 0 && !Ui.Confirmar(this, _preventa != null ? $"{Nombre(_preventa)} sigue pendiente, sin los cambios que le haya hecho ahora. ¿Salir?"
                     : SoloPreventa ? "Hay una preventa sin guardar. ¿Salir y perderla?" : "Hay una venta sin cobrar. ¿Salir y perderla?")) e.Cancel = true;
             };
-            Load += (s, e) => { Ui.Intentar(this, () => { _bodegaId = BodegaRepo.DeEsteEquipo().Id; _listas = PrecioRepo.Listas(); }); _btnLista.Visible = _listas.Count > 0; CargarBotones(); ContarPendientes(); };
+            Load += (s, e) => { Ui.Intentar(this, () => { _bodegaId = BodegaRepo.DeEsteEquipo().Id; _listas = PrecioRepo.Listas(); _letras = ConfigNegocio.LetrasBuscar(); }); _btnLista.Visible = _listas.Count > 0; CargarBotones(); ContarPendientes(); };
             Shown += (s, e) => _txtEscanear.Focus();
             Refrescar();
         }
@@ -173,8 +201,23 @@ namespace Kexi.App
             foreach (var viejo in _botones.Controls.Cast<Control>().ToList()) viejo.Dispose();
             _botones.Controls.AddRange(nuevos);
             _botones.Height = Estilo.Px(nuevos.Length > 5 ? 134 : 72); // hasta dos filas a la vista; el resto, con la barra
-            _botones.Visible = nuevos.Length > 0;
             _botones.ResumeLayout();
+            MostrarFavoritos();
+        }
+
+        private void MostrarFavoritos()
+        {
+            bool ver = _verFavoritos && _botones.Controls.Count > 0;
+            _botones.Visible = ver;
+            _btnFavoritos.Aspecto = ver ? Aspecto.Principal : Aspecto.Normal; // encendido mientras se ven
+        }
+
+        private void AlternarFavoritos()
+        {
+            OcultarLista();
+            if (_botones.Controls.Count == 0) Avisar("Aún no hay favoritos. Márquelos en la ficha de cada producto: \"Favorito\".", true);
+            else { _verFavoritos = !_verFavoritos; MostrarFavoritos(); }
+            _txtEscanear.Focus();
         }
 
         private static BotonKexi BotonLateral(string texto, int alto) =>
@@ -185,12 +228,20 @@ namespace Kexi.App
         // ---------------- Teclado ----------------
         protected override bool ProcessCmdKey(ref Message msg, Keys tecla)
         {
+            if (_marco.Visible)
+            {
+                if (tecla == Keys.Escape) { OcultarLista(); _txtEscanear.Focus(); return true; }
+                if (tecla == Keys.Down || tecla == Keys.Up) { MoverLista(tecla == Keys.Down ? 1 : -1); return true; }
+                if (tecla == Keys.Enter) { AgregarDesdeTexto(); return true; }
+                if (tecla >= Keys.F1 && tecla <= Keys.F12) OcultarLista();
+            }
             switch (tecla)
             {
                 case Keys.F12: if (SoloPreventa) Guardar(); else Cobrar(); return true;
                 case Keys.F8: Guardar(); return true;
                 case Keys.F9: VerPendientes(); return true;
-                case Keys.F4: BuscarEnLista(_txtEscanear.Text, 1); return true;
+                case Keys.F3: AlternarFavoritos(); return true;
+                case Keys.F4: BuscarEnVentana(); return true;
                 case Keys.F5: PedirDescuento(); return true;
                 case Keys.F6: ElegirCliente(); return true;
                 case Keys.F7: ElegirLista(); return true;
@@ -215,25 +266,136 @@ namespace Kexi.App
         {
             var texto = _txtEscanear.Text.Trim();
             if (texto.Length == 0) return;
-            decimal veces = 1;
-            var m = Regex.Match(texto, @"^(\d{1,6}(?:[.,]\d{1,3})?)\s*\*\s*(.+)$");
-            if (m.Success)
-            {
-                Ui.LeerDecimal(m.Groups[1].Value, out veces);
-                texto = m.Groups[2].Value;
-                if (veces <= 0) { Avisar("La cantidad debe ser mayor que 0.", true); return; }
-            }
+            _timerLista.Stop();
+            bool conCantidad = Separar(ref texto, out decimal veces);
+            if (veces <= 0) { Avisar("La cantidad debe ser mayor que 0.", true); return; }
+            bool alDia = _marco.Visible && _textoLista == texto;
+            if (alDia && _conFlechas) { ElegirDeLista(veces); return; }
 
             Producto p = null;
             ProductoCodigo c = null;
             if (!Ui.Intentar(this, () => p = ProductoRepo.BuscarPorCodigo(texto, out c, _bodegaId))) return;
-            if (p != null) Agregar(p, c, veces, pesoIndicado: m.Success);
-            else if (!m.Success && Regex.Match(texto, @"^[pP]0*(\d{1,9})$") is var numero && numero.Success) AbrirNumero(int.Parse(numero.Groups[1].Value));
-            else BuscarEnLista(texto, veces);
+            if (p != null) Agregar(p, c, veces, pesoIndicado: conCantidad);
+            else if (!conCantidad && NumeroPreventa.Match(texto) is var numero && numero.Success) AbrirNumero(int.Parse(numero.Groups[1].Value));
+            else if (alDia) ElegirDeLista(veces);
+            else if (Ui.Intentar(this, () => LlenarLista(texto)) && _coincidencias.Count == 0)
+            {
+                // Se deja marcado: al escanear otro, lo reemplaza
+                Avisar($"No se encontró \"{texto}\".", true);
+                _txtEscanear.SelectAll();
+            }
         }
 
-        private void BuscarEnLista(string texto, decimal veces)
+        private static readonly Regex NumeroPreventa = new Regex(@"^[pP]0*(\d{1,9})$");
+
+        /// <summary>"3*coca" → veces 3 y texto "coca". Devuelve si traía cantidad.</summary>
+        private static bool Separar(ref string texto, out decimal veces)
         {
+            veces = 1;
+            texto = texto.Trim();
+            var m = Regex.Match(texto, @"^(\d{1,6}(?:[.,]\d{1,3})?)\s*\*\s*(.+)$");
+            if (!m.Success) return false;
+            Ui.LeerDecimal(m.Groups[1].Value, out veces);
+            texto = m.Groups[2].Value;
+            return true;
+        }
+
+        // ---------------- Lista que se abre al escribir ----------------
+        private void PrepararLista(Control fila)
+        {
+            foreach (var (titulo, peso) in new[] { ("Producto", 300f), ("Stock", 80f), ("Precio", 80f) })
+                _sugeridos.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = titulo, FillWeight = peso, SortMode = DataGridViewColumnSortMode.NotSortable });
+            _sugeridos.Columns[1].DefaultCellStyle.Alignment = _sugeridos.Columns[2].DefaultCellStyle.Alignment = DataGridViewContentAlignment.MiddleRight;
+            _sugeridos.ColumnHeadersVisible = false;
+            _sugeridos.TabStop = false;
+            _sugeridos.DefaultCellStyle.Font = Estilo.Subtitulo;
+            _sugeridos.RowTemplate.Height = Estilo.Px(34);
+            _marco.Controls.Add(_sugeridos);
+
+            _sugeridos.CellClick += (s, e) =>
+            {
+                if (e.RowIndex < 0) return;
+                var texto = _txtEscanear.Text;
+                Separar(ref texto, out decimal veces);
+                if (veces > 0) ElegirDeLista(veces);
+            };
+            _txtEscanear.TextChanged += (s, e) =>
+            {
+                _timerLista.Stop();
+                var texto = _txtEscanear.Text;
+                Separar(ref texto, out _);
+                if (texto.Length < _letras || NumeroPreventa.IsMatch(texto)) OcultarLista();
+                else _timerLista.Start(); // espera una pausa: así el lector no la abre
+            };
+            _timerLista.Tick += (s, e) =>
+            {
+                _timerLista.Stop();
+                if (!_txtEscanear.Focused) return;
+                var texto = _txtEscanear.Text;
+                Separar(ref texto, out _);
+                try { LlenarLista(texto); }
+                catch (Exception) { OcultarLista(); } // sin conexión: no interrumpe al escribir; con Enter se avisa
+            };
+            _txtEscanear.Leave += (s, e) => { if (IsHandleCreated) BeginInvoke((Action)(() => { if (!IsDisposed && !_txtEscanear.Focused && !_marco.ContainsFocus) OcultarLista(); })); };
+            Resize += (s, e) => { if (_marco.Visible) UbicarLista(); };
+            FormClosed += (s, e) => _timerLista.Dispose();
+        }
+
+        private void LlenarLista(string texto)
+        {
+            var items = ProductoRepo.Buscar(texto, max: 30, bodegaId: _bodegaId);
+            PrecioRepo.Cargar(items, _lista?.Id);
+            _coincidencias = items;
+            _textoLista = texto;
+            _conFlechas = false;
+            _sugeridos.Rows.Clear();
+            if (items.Count == 0) { _marco.Visible = false; return; }
+            foreach (var p in items)
+                _sugeridos.Rows.Add(p.Nombre, Ui.FormatoCantidad(p.Stock, p.EsPeso), Clp.Formatear(Precios.Calcular(p, null, _lista)));
+            _sugeridos.CurrentCell = _sugeridos.Rows[0].Cells[0];
+            UbicarLista();
+            _marco.Visible = true;
+            _marco.BringToFront();
+        }
+
+        /// <summary>Justo debajo de la casilla y de su mismo ancho; hasta 8 productos a la vista.</summary>
+        private void UbicarLista()
+        {
+            var p = PointToClient(_txtEscanear.PointToScreen(new Point(-1, _txtEscanear.Height - 1)));
+            int alto = Math.Min(_sugeridos.Rows.Count, 8) * _sugeridos.RowTemplate.Height + 3;
+            _marco.SetBounds(p.X, p.Y, _txtEscanear.Width, Math.Min(alto, ClientSize.Height - p.Y));
+        }
+
+        private void OcultarLista()
+        {
+            _timerLista.Stop();
+            _textoLista = null;
+            _marco.Visible = false;
+        }
+
+        private void MoverLista(int paso)
+        {
+            int i = (_sugeridos.CurrentRow?.Index ?? -1) + paso;
+            if (i >= 0 && i < _sugeridos.Rows.Count) _sugeridos.CurrentCell = _sugeridos.Rows[i].Cells[0];
+            _conFlechas = true;
+        }
+
+        private void ElegirDeLista(decimal veces)
+        {
+            int i = _sugeridos.CurrentRow?.Index ?? -1;
+            if (i < 0 || i >= _coincidencias.Count) return;
+            var p = _coincidencias[i];
+            OcultarLista();
+            Agregar(p, null, veces, pesoIndicado: false);
+        }
+
+        /// <summary>La ventana con todos los productos (F4).</summary>
+        private void BuscarEnVentana()
+        {
+            OcultarLista();
+            var texto = _txtEscanear.Text;
+            Separar(ref texto, out decimal veces);
+            if (veces <= 0) veces = 1;
             using (var f = new SelectorProductoForm(texto, _bodegaId, verPrecio: true, lista: _lista))
                 if (f.ShowDialog(this) == DialogResult.OK) Agregar(f.Elegido, null, veces, pesoIndicado: false);
                 else { _txtEscanear.Focus(); _txtEscanear.SelectAll(); }

@@ -23,22 +23,23 @@ namespace Kexi.App
             FormBorderStyle = FormBorderStyle.FixedDialog;
             MaximizeBox = MinimizeBox = false;
             StartPosition = FormStartPosition.CenterScreen;
-            ClientSize = new Size(400, 430);
+            ClientSize = new Size(400, 412);
             BackColor = Estilo.Superficie;
 
-            var titulo = new Label { Text = "Kexi", Font = Estilo.Titulo, ForeColor = Color.White, Dock = DockStyle.Top, Height = 54, TextAlign = ContentAlignment.BottomCenter };
+            var titulo = new Label { Text = "Kexi", Font = Estilo.Titulo, ForeColor = Color.White, Dock = DockStyle.Top, Height = 50, TextAlign = ContentAlignment.BottomCenter };
             var negocio = new Label { Text = nombreNegocio, Font = Estilo.Subtitulo, ForeColor = Estilo.Actual.LateralSuave, Dock = DockStyle.Fill, TextAlign = ContentAlignment.TopCenter, UseMnemonic = false };
-            var btnEntrar = new BotonKexi("Entrar") { Height = 38, Aspecto = Aspecto.Principal, Font = Estilo.Negrita };
-            var btnSalir = new BotonKexi("Salir") { Height = 34, DialogResult = DialogResult.Cancel };
-            var franja = new Panel { Dock = DockStyle.Top, Height = 104, BackColor = Estilo.Actual.Lateral };
+            var btnEntrar = new BotonKexi("Entrar") { Height = 42, Aspecto = Aspecto.Principal, Font = Estilo.Negrita };
+            var btnSalir = new BotonKexi("Salir") { Height = 36, DialogResult = DialogResult.Cancel };
+            _txtUsuario.Font = _txtClave.Font = Estilo.Subtitulo;
+            var franja = new Panel { Dock = DockStyle.Top, Height = 98, BackColor = Estilo.Actual.Lateral };
             franja.Controls.Add(negocio);
             franja.Controls.Add(titulo);
 
             var col = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(50, 8, 50, 10), ColumnCount = 1 };
             foreach (var c in new Control[]
             {
-                new Label { Text = "Usuario", AutoSize = true, Margin = new Padding(3, 14, 3, 2) }, _txtUsuario,
-                new Label { Text = "Clave", AutoSize = true, Margin = new Padding(3, 10, 3, 2) }, _txtClave, _lblError, btnEntrar, btnSalir
+                new Label { Text = "Usuario", AutoSize = true, Margin = new Padding(0, 14, 3, 2) }, _txtUsuario,
+                new Label { Text = "Clave", AutoSize = true, Margin = new Padding(0, 10, 3, 2) }, _txtClave, _lblError, btnEntrar, btnSalir
             })
             {
                 if (!(c is Label l && l.AutoSize)) c.Dock = DockStyle.Fill;
@@ -54,15 +55,38 @@ namespace Kexi.App
             var imagen = Ui.Imagen(logo);
             if (imagen != null)
             {
-                // Siempre sobre blanco: casi todos los logos se hacen para papel
-                Controls.Add(new PictureBox { Image = imagen, SizeMode = PictureBoxSizeMode.Zoom, Dock = DockStyle.Top, Height = 110, BackColor = Color.White, Padding = new Padding(12) });
-                ClientSize = new Size(ClientSize.Width, ClientSize.Height + 110);
+                var cuadro = new Panel { Dock = DockStyle.Top, Height = 118, BackColor = Estilo.Actual.Lateral };
+                bool papel = NecesitaPapel(imagen);
+                cuadro.Paint += (s, e) => DibujarLogo(e.Graphics, cuadro.ClientSize, imagen, papel);
+                Controls.Add(cuadro);
+                ClientSize = new Size(ClientSize.Width, ClientSize.Height + 118);
+                FormClosed += (s, e) => imagen.Dispose();
             }
 
             AcceptButton = btnEntrar;
             CancelButton = btnSalir;
             btnEntrar.Click += (s, e) => Entrar();
             Shown += (s, e) => _txtUsuario.Focus();
+        }
+
+        /// <summary>Un logo transparente o de fondo blanco se hizo para papel: necesita un margen blanco.</summary>
+        private static bool NecesitaPapel(Image imagen)
+        {
+            var esquina = ((Bitmap)imagen).GetPixel(0, 0);
+            return esquina.A < 250 || esquina.GetBrightness() > 0.93f;
+        }
+
+        /// <summary>El logo centrado en la franja, con el blanco justo alrededor y no de lado a lado.</summary>
+        private static void DibujarLogo(Graphics g, Size area, Image imagen, bool papel)
+        {
+            int arriba = Estilo.Px(18), margen = papel ? Estilo.Px(8) : 0;
+            float alto = area.Height - arriba - margen * 2, ancho = area.Width - Estilo.Px(100) - margen * 2;
+            float f = Math.Min(alto / imagen.Height, ancho / imagen.Width);
+            int w = Math.Max(1, (int)(imagen.Width * f)), h = Math.Max(1, (int)(imagen.Height * f));
+            var donde = new Rectangle((area.Width - w) / 2, arriba + margen + ((int)alto - h) / 2, w, h);
+            if (papel) g.FillRectangle(Brushes.White, Rectangle.Inflate(donde, margen, margen));
+            g.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic;
+            g.DrawImage(imagen, donde);
         }
 
         private void Entrar()

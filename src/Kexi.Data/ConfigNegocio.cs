@@ -20,6 +20,11 @@ namespace Kexi.Data
             }
         }
 
+        public const string ClaveLetrasBuscar = "VENTA_LETRAS_BUSCAR";
+
+        /// <summary>Con cuántas letras se abre la lista de productos al vender (1 a 10; de fábrica, 3).</summary>
+        public static int LetrasBuscar() => int.TryParse(Obtener(ClaveLetrasBuscar, "3"), out var n) ? Math.Max(1, Math.Min(10, n)) : 3;
+
         /// <summary>Datos para el encabezado y el pie del comprobante.</summary>
         public static DatosNegocio Datos() => new DatosNegocio
         {
