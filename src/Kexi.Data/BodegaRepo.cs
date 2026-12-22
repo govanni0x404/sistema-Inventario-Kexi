@@ -56,9 +56,14 @@ namespace Kexi.Data
         internal static int IdDeEsteEquipo(IDbConnection cn, IDbTransaction tx) =>
             cn.ExecuteScalar<int>($"SELECT {IdDeEquipo} FROM RDB$DATABASE", new { equipo = Equipo }, tx);
 
-        /// <summary>Bodega del equipo donde se abrió esta caja.</summary>
+        /// <summary>Bodega de la que vende esta caja: la suya, o la del equipo si no tiene una propia.</summary>
+        public static int DeCaja(int sesionId)
+        {
+            using (var cn = Db.Abrir()) return IdDeCaja(cn, null, sesionId);
+        }
+
         internal static int IdDeCaja(IDbConnection cn, IDbTransaction tx, int sesionId) =>
-            cn.ExecuteScalar<int>("SELECT COALESCE(e.BODEGA_ID, (SELECT p.ID FROM BODEGAS p WHERE p.ES_PRINCIPAL)) FROM SESIONES_CAJA s JOIN EQUIPOS e ON e.ID = s.EQUIPO_ID WHERE s.ID = @sesionId", new { sesionId }, tx);
+            cn.ExecuteScalar<int>("SELECT COALESCE(k.BODEGA_ID, e.BODEGA_ID, (SELECT p.ID FROM BODEGAS p WHERE p.ES_PRINCIPAL)) FROM SESIONES_CAJA s JOIN CAJAS k ON k.ID = s.CAJA_ID JOIN EQUIPOS e ON e.ID = s.EQUIPO_ID WHERE s.ID = @sesionId", new { sesionId }, tx);
 
         /// <summary>Para los mensajes: " en Local 2", o vacío si el negocio tiene una sola bodega.</summary>
         internal static string Donde(IDbConnection cn, IDbTransaction tx, int bodegaId) =>
@@ -117,6 +122,8 @@ namespace Kexi.Data
                     if (b.EsPrincipal) throw new ValidacionException("La bodega principal no se puede desactivar.");
                     if (cn.ExecuteScalar<int>("SELECT COUNT(*) FROM EQUIPOS WHERE BODEGA_ID = @id", new { id }, tx) > 0)
                         throw new ValidacionException("Hay equipos que venden de esta bodega. Primero cámbielos a otra (Editar).");
+                    var caja = cn.QueryFirstOrDefault<string>("SELECT FIRST 1 NOMBRE FROM CAJAS WHERE BODEGA_ID = @id AND ACTIVO", new { id }, tx);
+                    if (caja != null) throw new ValidacionException($"La caja \"{caja}\" vende de esta bodega. Primero cámbiela en Herramientas > Control de caja.");
                     if (cn.ExecuteScalar<int>("SELECT COUNT(*) FROM STOCKS WHERE BODEGA_ID = @id AND CANTIDAD <> 0", new { id }, tx) > 0)
                         throw new ValidacionException("La bodega todavía tiene stock. Primero trasládelo a otra bodega.");
                 }

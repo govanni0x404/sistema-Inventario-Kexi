@@ -202,11 +202,6 @@ namespace Kexi.App
     /// <summary>El cliente paga una parte o toda su deuda.</summary>
     internal class AbonoForm : Ventana
     {
-        private static readonly (string codigo, string nombre)[] Medios =
-        {
-            (MediosPago.Efectivo, "Efectivo"), (MediosPago.Debito, "Tarjeta de débito"), (MediosPago.Credito, "Tarjeta de crédito"), (MediosPago.Transferencia, "Transferencia")
-        };
-
         public static bool SePuede => Sesion.Usuario.PuedeVender && !ConfigEquipo.Actual.SoloPreventa;
 
         private int _abonoId;
@@ -217,10 +212,11 @@ namespace Kexi.App
             if (!SePuede) return false;
             EstadoCredito e = null;
             SesionCaja caja = null;
-            if (!Ui.Intentar(dueno, () => { e = CreditoRepo.Estado(clienteId); caja = CajaRepo.Abierta(ConfigEquipo.Actual.NombreEquipo); })) return false;
+            List<MedioPago> medios = null;
+            if (!Ui.Intentar(dueno, () => { medios = MedioPagoRepo.DeDinero(); e = CreditoRepo.Estado(clienteId); caja = CajaRepo.Abierta(ConfigEquipo.Actual.NombreEquipo); })) return false;
             if (e.Deuda <= 0) { Ui.Info(dueno, $"{e.Nombre} no debe nada."); return false; }
             int id;
-            using (var f = new AbonoForm(e, caja))
+            using (var f = new AbonoForm(e, caja, medios))
             {
                 if (f.ShowDialog(dueno) != DialogResult.OK) return false;
                 id = f._abonoId;
@@ -232,7 +228,7 @@ namespace Kexi.App
             return true;
         }
 
-        public AbonoForm(EstadoCredito e, SesionCaja caja)
+        public AbonoForm(EstadoCredito e, SesionCaja caja, List<MedioPago> medios)
         {
             Ui.EstiloDialogo(this, "Abono de " + e.Nombre, 500, 300);
             var t = Ui.Tabla(130);
@@ -240,14 +236,14 @@ namespace Kexi.App
             var monto = Ui.Campo(t, "Abona:", Ui.TextoPesos());
             monto.Font = Estilo.Fuente(13f);
             var medio = Ui.Campo(t, "Paga con:", new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList });
-            foreach (var m in Medios) medio.Items.Add(m.nombre);
+            medio.Items.AddRange(medios.ToArray());
             medio.SelectedIndex = 0;
             var nota = Ui.Campo(t, "Nota:", Ui.Texto(200));
             var queda = new Label { AutoSize = true, ForeColor = Estilo.TextoSuave };
             Ui.Completo(t, queda);
             void Calcular()
             {
-                bool efectivo = medio.SelectedIndex == 0;
+                bool efectivo = medios[medio.SelectedIndex].Codigo == MediosPago.Efectivo;
                 if (efectivo && caja == null) { queda.Text = "Para recibir efectivo, primero abra la caja (F11)."; return; }
                 if (!Ui.LeerPesos(monto.Text, out var v) || v <= 0) { queda.Text = "Escriba cuánto paga, o presione \"Pagar todo\"."; return; }
                 long recibe = efectivo ? Clp.RedondearEfectivo(v) : v;
@@ -270,7 +266,7 @@ namespace Kexi.App
             btnOk.Click += (s, a) =>
             {
                 if (!Ui.LeerPesos(monto.Text, out var v) || v <= 0) { Ui.Aviso(this, "Escriba cuánto abona."); monto.Focus(); return; }
-                var abono = new Abono { ClienteId = e.ClienteId, Monto = v, MedioPago = Medios[medio.SelectedIndex].codigo, Nota = nota.Text, SesionCajaId = caja?.Id };
+                var abono = new Abono { ClienteId = e.ClienteId, Monto = v, MedioPago = medios[medio.SelectedIndex].Codigo, Nota = nota.Text, SesionCajaId = caja?.Id };
                 btnOk.Enabled = false; // evita guardar dos veces con doble Enter
                 if (Ui.Intentar(this, () => CreditoRepo.Abonar(abono, Sesion.Usuario))) { _abonoId = abono.Id; DialogResult = DialogResult.OK; }
                 else btnOk.Enabled = true;

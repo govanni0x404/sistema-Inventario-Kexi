@@ -135,7 +135,7 @@ namespace Kexi.App
         private static readonly string[] AccionesPrincipales =
         {
             "Guardar", "Aceptar", "Registrar", "Importar", "Elegir", "Autorizar", "Restaurar", "Continuar", "Confirmar", "Hacer", "Abrir caja",
-            "Cerrar caja", "Nuev", "Respaldar", "Aplicar", "Poner en 0"
+            "Cerrar caja", "Nuev", "Respaldar", "Aplicar", "Poner en 0", "Copiar"
         };
 
         /// <summary>Barra inferior de botones alineados a la derecha.</summary>

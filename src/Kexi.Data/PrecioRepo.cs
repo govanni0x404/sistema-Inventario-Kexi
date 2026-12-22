@@ -71,7 +71,44 @@ namespace Kexi.Data
             });
         }
 
-        public static void ActivarLista(int id, bool activo) => Activar("LISTAS_PRECIOS", "LISTA_PRECIOS", id, activo);
+        public static void ActivarLista(int id, bool activo)
+        {
+            if (!activo)
+                using (var cn = Db.Abrir())
+                {
+                    var caja = cn.QueryFirstOrDefault<string>("SELECT FIRST 1 NOMBRE FROM CAJAS WHERE LISTA_ID = @id AND ACTIVO", new { id });
+                    if (caja != null) throw new ValidacionException($"La caja \"{caja}\" vende con esta lista. Primero cámbiela en Herramientas > Control de caja.");
+                }
+            Activar("LISTAS_PRECIOS", "LISTA_PRECIOS", id, activo);
+        }
+
+        /// <summary>Deja la lista de destino con los mismos precios que la de origen. Lo que tenía antes se reemplaza.</summary>
+        /// <param name="origenId">null = el precio normal: cada producto queda con ese precio escrito en la lista.</param>
+        /// <returns>Cuántos productos quedaron con precio propio.</returns>
+        public static int CopiarLista(int? origenId, int destinoId)
+        {
+            if (origenId == destinoId) throw new ValidacionException("Elija dos listas distintas.");
+            int n = 0;
+            Db.EnTransaccion((cn, tx) =>
+            {
+                Exigir(cn, tx);
+                var destino = cn.QueryFirstOrDefault<ListaPrecios>(SelectLista + "WHERE l.ID = @destinoId FOR UPDATE WITH LOCK", new { destinoId }, tx) ?? throw new ValidacionException("La lista ya no existe.");
+                var origen = origenId == null ? new ListaPrecios { Nombre = "Normal" }
+                    : cn.QueryFirstOrDefault<ListaPrecios>(SelectLista + "WHERE l.ID = @origenId", new { origenId }, tx) ?? throw new ValidacionException("La lista ya no existe.");
+                cn.Execute("DELETE FROM LISTA_PRECIO_DETALLE WHERE LISTA_ID = @destinoId", new { destinoId }, tx);
+                // El porcentaje también se copia: es el precio de los productos que no tienen uno propio
+                cn.Execute("UPDATE LISTAS_PRECIOS SET PORCENTAJE = @Porcentaje WHERE ID = @destinoId", new { origen.Porcentaje, destinoId }, tx);
+                n = origenId == null
+                    ? cn.Execute("INSERT INTO LISTA_PRECIO_DETALLE (LISTA_ID, PRODUCTO_ID, PRECIO) SELECT CAST(@destinoId AS INTEGER), ID, PRECIO_VENTA FROM PRODUCTOS WHERE ACTIVO AND PRECIO_VENTA > 0", new { destinoId }, tx)
+                    : cn.Execute("INSERT INTO LISTA_PRECIO_DETALLE (LISTA_ID, PRODUCTO_ID, PRECIO) SELECT CAST(@destinoId AS INTEGER), PRODUCTO_ID, PRECIO FROM LISTA_PRECIO_DETALLE WHERE LISTA_ID = @origenId", new { destinoId, origenId }, tx);
+                AuditoriaRepo.Registrar(cn, tx, "LISTA_PRECIOS", destinoId, destino.Nombre, new Cambios
+                {
+                    { "Precios copiados de", null, origen.Nombre }, { "Porcentaje", destino.Porcentaje.ToString("0.##") + " %", origen.Porcentaje.ToString("0.##") + " %" },
+                    { "Precios propios", destino.Fijos.ToString(), n.ToString() }
+                });
+            });
+            return n;
+        }
 
         public static List<PrecioProducto> DetalleLista(int listaId) => Detalle("LISTA_PRECIO_DETALLE", "LISTA_ID", listaId);
 

@@ -106,24 +106,43 @@ namespace Kexi.App
                 Item("Categorías", Keys.None, () => Abrir(new CategoriasForm())),
                 Item("Proveedores", Keys.None, () => Abrir(new ProveedoresForm()))
             };
-            if (precios)
-            {
-                crear.Add(Item("Listas de precios", Keys.None, () => Abrir(new ListasPreciosForm())));
-                crear.Add(Item("Ofertas", Keys.None, () => Abrir(new OfertasForm())));
-            }
-            if (u.PuedeVender) crear.AddRange(new[] { Titulo("Clientes"), Item("Clientes", Keys.None, () => Abrir(new ClientesForm())) });
             if (u.PuedeEditarCatalogo)
             {
-                crear.Add(Titulo("Bodega"));
-                if (u.EsAdmin) crear.Add(Item("Bodegas", Keys.None, () => Abrir(new BodegasForm(), refrescar: true)));
-                crear.Add(Item("Pedidos a proveedores", Keys.None, () => Abrir(new PedidosForm())));
-                crear.Add(Item("Entrada de mercadería", Keys.F6, () => Abrir(new InventarioForm(ModoInventario.Entrada))));
-                crear.Add(Item("Salida o merma", Keys.F8, () => Abrir(new InventarioForm(ModoInventario.Salida))));
-                crear.Add(Item("Traslado entre bodegas", Keys.None, AbrirTraslado));
+                if (precios) crear.Add(Item("Importar desde Excel...", Keys.None, () => Abrir(new ImportarForm(_cfg))));
+                crear.Add(Item("Exportar a Excel...", Keys.None, () => ImportarForm.Exportar(this)));
+                crear.Add(Titulo("Precios"));
+                if (precios)
+                {
+                    crear.Add(Item("Listas de precios", Keys.None, () => Abrir(new ListasPreciosForm())));
+                    crear.Add(Item("Ofertas", Keys.None, () => Abrir(new OfertasForm())));
+                    crear.Add(Item("Cambiar precios por categoría...", Keys.None, () => Abrir(new CambioPreciosForm())));
+                }
+                crear.Add(Item("Etiquetas de precio", Keys.None, () => Abrir(new EtiquetasForm())));
             }
+            if (u.PuedeVender) crear.AddRange(new[] { Titulo("Clientes"), Item("Clientes", Keys.None, () => Abrir(new ClientesForm())) });
+            if (u.EsAdmin) crear.AddRange(new[] { Titulo("Caja"), Item("Formas de pago", Keys.None, () => Abrir(new FormasPagoForm())) });
             opciones.Add(Grupo("Mantenedores", Icono.Editar, crear));
 
-            // 3. Consultas: estados y reportes, solo para mirar
+            // 3. Bodega: lo que entra, sale o cambia de lugar
+            if (u.PuedeEditarCatalogo)
+            {
+                var bodega = new List<ToolStripItem>();
+                if (u.EsAdmin) bodega.Add(Item("Bodegas", Keys.None, () => Abrir(new BodegasForm(), refrescar: true)));
+                bodega.Add(Item("Pedidos a proveedores", Keys.None, () => Abrir(new PedidosForm())));
+                bodega.Add(Item("Entrada de mercadería", Keys.F6, () => Abrir(new InventarioForm(ModoInventario.Entrada))));
+                bodega.Add(Item("Salida o merma", Keys.F8, () => Abrir(new InventarioForm(ModoInventario.Salida))));
+                bodega.Add(Item("Traslado entre bodegas", Keys.None, AbrirTraslado));
+                opciones.Add(Grupo("Bodega", Icono.Bodega, bodega));
+            }
+
+            // 4. Inventario: contar y corregir
+            var inventario = new List<ToolStripItem>();
+            if (u.Puede(Permisos.Ajuste)) inventario.Add(Item("Conteo y ajuste", Keys.F9, () => Abrir(new InventarioForm(ModoInventario.Conteo))));
+            if (u.PuedeEditarCatalogo) inventario.Add(Item("Toma de inventario", Keys.None, () => Abrir(new TomasForm())));
+            if (u.EsAdmin && _cfg.Modo == ModoEquipo.Caja) inventario.Add(Item("Poner inventario en 0...", Keys.None, () => Abrir(new InventarioCeroForm(_cfg.CarpetaRespaldos)))); // solo ahí se guarda el respaldo
+            if (inventario.Count > 0) opciones.Add(Grupo("Inventario", Icono.Producto, inventario));
+
+            // 5. Consultas: estados y reportes, solo para mirar
             var consultas = new List<ToolStripItem>();
             if (caja || u.PuedeVender) consultas.Add(Titulo("Caja y ventas"));
             if (caja)
@@ -156,38 +175,23 @@ namespace Kexi.App
             }
             if (consultas.Count > 0) opciones.Add(Grupo("Consultas", Icono.Grafico, consultas));
 
-            // 4. Herramientas: control y tareas de vez en cuando
+            // 6. Herramientas: solo control
             var herramientas = new List<ToolStripItem>();
-            if (caja || u.EsAdmin) herramientas.Add(Titulo("Control"));
-            if (caja) herramientas.Add(Item("Control de caja", Keys.F11, () => Abrir(new CajaForm())));
+            if (caja || u.EsAdmin) herramientas.Add(Item("Control de caja", Keys.F11, () => Abrir(u.EsAdmin ? new CajasForm() : (Form)new CajaForm())));
             if (u.EsAdmin) herramientas.Add(Item("Usuarios y privilegios", Keys.None, () => Abrir(new UsuariosForm())));
             if (u.EsAdmin && _cfg.Modo == ModoEquipo.Caja) herramientas.Add(Item("Respaldos", Keys.None, AbrirRespaldos));
-            if (u.PuedeEditarCatalogo || u.Puede(Permisos.Ajuste)) herramientas.Add(Titulo("Inventario"));
-            if (u.Puede(Permisos.Ajuste)) herramientas.Add(Item("Conteo y ajuste", Keys.F9, () => Abrir(new InventarioForm(ModoInventario.Conteo))));
-            if (u.PuedeEditarCatalogo) herramientas.Add(Item("Toma de inventario", Keys.None, () => Abrir(new TomasForm())));
-            if (u.EsAdmin && _cfg.Modo == ModoEquipo.Caja) herramientas.Add(Item("Poner inventario en 0...", Keys.None, () => Abrir(new InventarioCeroForm(_cfg.CarpetaRespaldos)))); // solo ahí se guarda el respaldo
-            if (u.PuedeEditarCatalogo)
-            {
-                herramientas.Add(Titulo("Productos y precios"));
-                if (precios) herramientas.Add(Item("Cambiar precios por categoría...", Keys.None, () => Abrir(new CambioPreciosForm())));
-                herramientas.Add(Item("Etiquetas de precio", Keys.None, () => Abrir(new EtiquetasForm())));
-                if (precios) herramientas.Add(Item("Importar desde Excel...", Keys.None, () => Abrir(new ImportarForm(_cfg))));
-                herramientas.Add(Item("Exportar a Excel...", Keys.None, () => ImportarForm.Exportar(this)));
-            }
             if (herramientas.Count > 0) opciones.Add(Grupo("Herramientas", Icono.Herramienta, herramientas));
 
-            // 5. Configuración
+            // 7. Configuración
             var config = new List<ToolStripItem>();
             if (u.EsAdmin)
             {
-                config.Add(Item("Datos del negocio...", Keys.None, () => Abrir(new NegocioForm(), refrescar: true)));
+                config.Add(Item("Empresa...", Keys.None, () => Abrir(new EmpresaForm(), refrescar: true)));
                 if (_cfg.Modo == ModoEquipo.Caja) config.Add(Item("Conectar otro equipo...", Keys.None, () => Abrir(new ConectarOtroForm(_cfg))));
                 config.Add(Item("Conexión a la base de datos...", Keys.None, AbrirConfigConexion));
                 config.Add(new ToolStripSeparator());
             }
             config.Add(Item("Apariencia...", Keys.None, ElegirApariencia));
-            config.Add(Item("Cambiar mi clave...", Keys.None, () => Abrir(new CambiarClaveForm(u, forzado: false))));
-            config.Add(Item("Salir de Kexi", Keys.None, Close));
             opciones.Add(Grupo("Configuración", Icono.Ajustes, config));
 
             var cerrar = Opcion("Cerrar sesión", Icono.Salir, Keys.None, () => { CerrarSesionSolicitada = true; Close(); });
@@ -290,7 +294,7 @@ namespace Kexi.App
         {
             int bodegas = 0;
             if (!Ui.Intentar(this, () => bodegas = BodegaRepo.Listar().Count)) return;
-            if (bodegas < 2) { Ui.Aviso(this, "Hoy hay una sola bodega. Un administrador puede crear otra en Mantenedores > Bodegas."); return; }
+            if (bodegas < 2) { Ui.Aviso(this, "Hoy hay una sola bodega. Un administrador puede crear otra en Bodega > Bodegas."); return; }
             Abrir(new InventarioForm(ModoInventario.Traslado));
         }
 

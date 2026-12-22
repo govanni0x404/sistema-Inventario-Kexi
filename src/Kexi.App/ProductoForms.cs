@@ -252,7 +252,7 @@ namespace Kexi.App
             _chkVence.Checked = _p.ControlaVencimiento;
             _numMinimo.Value = Math.Min(_p.StockMinimo, _numMinimo.Maximum);
             _lblStock.Text = _p.Id == 0
-                ? "El stock se ingresa después de guardar, en Mantenedores → Entrada de mercadería (F6)."
+                ? "El stock se ingresa después de guardar, en Bodega → Entrada de mercadería (F6)."
                 : $"Stock actual: {Ui.FormatoCantidad(_p.Stock, _p.EsPeso)} (se modifica con Entrada o Conteo).";
 
             foreach (var c in _p.Codigos)

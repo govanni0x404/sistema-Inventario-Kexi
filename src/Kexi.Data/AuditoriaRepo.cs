@@ -55,6 +55,14 @@ namespace Kexi.Data
             if (!cn.Query<string>(UsuarioRepo.SelectPermisos, new { id = usuarioId ?? 0 }, tx).Contains(permiso)) throw new ValidacionException(mensaje);
         }
 
+        internal static void ExigirAdmin(IDbConnection cn, IDbTransaction tx)
+        {
+            if (Sesion.Usuario != null && !EsAdmin(cn, tx, Sesion.Usuario.Id)) throw new ValidacionException("Esto solo lo puede hacer un administrador.");
+        }
+
+        internal static bool EsAdmin(IDbConnection cn, IDbTransaction tx, int usuarioId) =>
+            cn.ExecuteScalar<int>("SELECT COUNT(*) FROM USUARIOS WHERE ID = @usuarioId AND ACTIVO AND ROL = 'ADMIN'", new { usuarioId }, tx) > 0;
+
         // ---------------------------------------------------------------- Reporte
         public static readonly (string codigo, string nombre)[] Grupos =
         {

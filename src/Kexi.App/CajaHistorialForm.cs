@@ -20,7 +20,7 @@ namespace Kexi.App
             foreach (var d in new[] { 7, 30, 90, 365 }) _cboDias.Items.Add(new Opcion(d, $"Últimos {d} días"));
             _cboDias.SelectedIndex = 1;
             Arriba.Controls.Add(_cboDias);
-            Armar("Historial de cajas", new[] { ("Abierta", 105f, false), ("Cerrada", 105f, false), ("Equipo", 90f, false), ("Cajero", 120f, false), ("Ventas", 85f, true), ("Debía haber", 85f, true), ("Contado", 85f, true), ("Diferencia", 110f, false) }, btnCerrar, btnVer);
+            Armar("Historial de cajas", new[] { ("Abierta", 105f, false), ("Cerrada", 105f, false), ("Caja", 90f, false), ("Cajero", 120f, false), ("Ventas", 85f, true), ("Debía haber", 85f, true), ("Contado", 85f, true), ("Diferencia", 110f, false) }, btnCerrar, btnVer);
             btnVer.Aspecto = Aspecto.Principal;
             _cboDias.SelectedIndexChanged += (s, e) => Cargar();
             btnCerrar.Click += (s, e) => Close();
@@ -34,7 +34,7 @@ namespace Kexi.App
             Grilla.Rows.Clear();
             foreach (var c in _items)
             {
-                var f = Grilla.Rows[Grilla.Rows.Add(c.AbiertaEn.ToString("dd-MM-yyyy HH:mm"), c.CerradaEn?.ToString("dd-MM-yyyy HH:mm") ?? "Sigue abierta", c.EquipoNombre, c.UsuarioNombre, Clp.Formatear(c.Resumen.TotalVentas),
+                var f = Grilla.Rows[Grilla.Rows.Add(c.AbiertaEn.ToString("dd-MM-yyyy HH:mm"), c.CerradaEn?.ToString("dd-MM-yyyy HH:mm") ?? "Sigue abierta", c.CajaNombre, c.UsuarioNombre, Clp.Formatear(c.Resumen.TotalVentas),
                     Clp.Formatear(c.Resumen.EfectivoEsperado), c.Contado.HasValue ? Clp.Formatear(c.Contado.Value) : "", c.TextoDiferencia)];
                 if (c.Contado.HasValue && c.Diferencia != 0) f.Cells[7].Style.ForeColor = c.Diferencia < 0 ? Estilo.Error : Estilo.Ok;
             }

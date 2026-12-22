@@ -35,6 +35,7 @@ namespace Kexi.App
         private readonly Button _btnActivo = Ui.Boton("Desactivar (Supr)", 150);
         private readonly Timer _timerBusqueda = new Timer { Interval = 250 };
         private List<T> _items = new List<T>();
+        private readonly FlowLayoutPanel _barra;
         private readonly List<Columna<T>> _columnas = new List<Columna<T>>();
 
         protected ListaBaseForm(string titulo, bool puedeEditar)
@@ -58,6 +59,7 @@ namespace Kexi.App
             var barra = puedeEditar ? Ui.BarraBotones(btnCerrar, _btnActivo, _btnEditar, _btnNuevo) : Ui.BarraBotones(btnCerrar);
             barra.FlowDirection = FlowDirection.RightToLeft;
             barra.Controls.Add(_lblTotal);
+            _barra = barra;
 
             Controls.Add(Grilla);
             Controls.Add(PanelFiltros);
@@ -90,6 +92,13 @@ namespace Kexi.App
             int otros = PanelFiltros.Controls.Cast<Control>().Where(c => c != TxtBuscar && c.Visible).Sum(c => c.Width + c.Margin.Horizontal);
             int libre = PanelFiltros.ClientSize.Width - PanelFiltros.Padding.Horizontal - otros - TxtBuscar.Margin.Horizontal;
             TxtBuscar.Width = Math.Max(Estilo.Px(120), Math.Min(Estilo.Px(320), libre));
+        }
+
+        /// <summary>Botón propio de un listado, a la izquierda de los demás.</summary>
+        protected void AgregarBoton(Button b)
+        {
+            _barra.Controls.Add(b);
+            _barra.Controls.SetChildIndex(b, _barra.Controls.GetChildIndex(_lblTotal));
         }
 
         // ---- Lo que define cada listado ----

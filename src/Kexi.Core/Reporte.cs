@@ -29,7 +29,7 @@ namespace Kexi.Core
     }
 
     /// <summary>De qué forma se juntan las ventas en el reporte "Ventas por...".</summary>
-    public enum AgruparVentas { Cajero, Vendedor, Hora, DiaSemana, Bodega, Lista, Cliente, Categoria, Proveedor }
+    public enum AgruparVentas { Cajero, Vendedor, Hora, DiaSemana, Bodega, Lista, Cliente, Categoria, Proveedor, Caja }
 
     /// <summary>Un producto vendido (positivo) o devuelto (negativo), con todos los descuentos ya aplicados.</summary>
     public class MovimientoVenta

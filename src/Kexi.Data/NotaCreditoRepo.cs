@@ -26,6 +26,7 @@ namespace Kexi.Data
                 AuditoriaRepo.Exigir(cn, tx, autorizaId, Permisos.Devolucion, "Ese usuario no puede autorizar devoluciones.");
                 if (cn.ExecuteScalar<int>("SELECT COUNT(*) FROM MEDIOS_PAGO WHERE CODIGO = @m", new { m = n.MedioPago ?? "" }, tx) == 0)
                     throw new ValidacionException("Elija cómo se devuelve el dinero.");
+                if (n.MedioPago != MediosPago.ACredito) MedioPagoRepo.ExigirActivas(cn, tx, new[] { n.MedioPago });
                 bool efectivo = n.MedioPago == MediosPago.Efectivo;
                 if (efectivo && n.SesionCajaId == null) throw new ValidacionException("Para devolver efectivo, primero abra la caja (F11).");
                 if (n.SesionCajaId != null) CajaRepo.BloquearAbierta(cn, tx, n.SesionCajaId.Value);
@@ -68,7 +69,8 @@ namespace Kexi.Data
                         throw new ValidacionException($"En la caja solo hay {Clp.Formatear(hay)} en efectivo y hay que devolver {Clp.Formatear(n.MontoDevuelto)}.");
                 }
 
-                int bodega = BodegaRepo.IdDeEsteEquipo(cn, tx); // la mercadería vuelve a la bodega del equipo que la recibe
+                // La mercadería vuelve a la bodega de la caja que la recibe
+                int bodega = n.SesionCajaId.HasValue ? BodegaRepo.IdDeCaja(cn, tx, n.SesionCajaId.Value) : BodegaRepo.IdDeEsteEquipo(cn, tx);
                 if (n.DevuelveStock)
                     foreach (var s in stock)
                     {
@@ -123,10 +125,10 @@ namespace Kexi.Data
                 : "n.FECHA >= @desde AND n.FECHA < @hasta " + (usuarioId.HasValue ? "AND (s.USUARIO_ID = @usuarioId OR sc.USUARIO_ID = @usuarioId) " : "");
             using (var cn = Db.Abrir())
                 return cn.Query<VentaResumen>(
-                    $"SELECT FIRST {Math.Max(1, max)} n.ID, n.FOLIO, n.FECHA, u.NOMBRE AS CAJERO_NOMBRE, e.NOMBRE AS EQUIPO_NOMBRE, c.NOMBRE AS CLIENTE_NOMBRE, " +
+                    $"SELECT FIRST {Math.Max(1, max)} n.ID, n.FOLIO, n.FECHA, u.NOMBRE AS CAJERO_NOMBRE, q.NOMBRE AS CAJA_NOMBRE, c.NOMBRE AS CLIENTE_NOMBRE, " +
                     "n.MONTO_DEVUELTO AS TOTAL, m.NOMBRE AS MEDIOS, v.FOLIO AS VENTA_FOLIO " +
                     "FROM NOTAS_CREDITO n JOIN VENTAS v ON v.ID = n.VENTA_ID JOIN SESIONES_CAJA s ON s.ID = v.SESION_CAJA_ID JOIN USUARIOS u ON u.ID = n.USUARIO_ID " +
-                    "LEFT JOIN SESIONES_CAJA sc ON sc.ID = n.SESION_CAJA_ID LEFT JOIN EQUIPOS e ON e.ID = sc.EQUIPO_ID " +
+                    "LEFT JOIN SESIONES_CAJA sc ON sc.ID = n.SESION_CAJA_ID LEFT JOIN CAJAS q ON q.ID = sc.CAJA_ID " +
                     "LEFT JOIN MEDIOS_PAGO m ON m.CODIGO = n.MEDIO_PAGO LEFT JOIN CLIENTES c ON c.ID = v.CLIENTE_ID " +
                     "WHERE " + filtro + "ORDER BY n.FECHA DESC, n.ID DESC",
                     new { desde = desde.Date, hasta = hasta.Date.AddDays(1), usuarioId, folio }).ToList();

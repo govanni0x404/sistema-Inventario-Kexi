@@ -28,6 +28,8 @@ namespace Kexi.Core
         public int? ListaId { get; set; }
         public long Descuento { get; set; }
         public int? DescuentoAutorizaId { get; set; }
+        /// <summary>No se guarda: la caja abierta desde donde se guarda, para aceptar su lista de precios.</summary>
+        public int? SesionCajaId { get; set; }
         /// <summary>Hasta ese día se respetan sus precios.</summary>
         public DateTime ValidaHasta { get; set; } = DateTime.Today;
         public string Nota { get; set; }

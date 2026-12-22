@@ -163,6 +163,7 @@ namespace Kexi.Data
             public string Cajero { get; set; }
             public string Vendedor { get; set; }
             public string Bodega { get; set; }
+            public string Caja { get; set; }
             public string Lista { get; set; }
             public string Cliente { get; set; }
         }
@@ -174,7 +175,7 @@ namespace Kexi.Data
         {
             var (titulo, columna) = por == AgruparVentas.Cajero ? ("Ventas por cajero", "Cajero") : por == AgruparVentas.Vendedor ? ("Ventas por vendedor", "Vendedor") : por == AgruparVentas.Hora ? ("Ventas por hora", "Hora")
                 : por == AgruparVentas.DiaSemana ? ("Ventas por día de la semana", "Día") : por == AgruparVentas.Bodega ? ("Ventas por bodega", "Bodega") : por == AgruparVentas.Lista ? ("Ventas por lista de precios", "Lista de precios")
-                : por == AgruparVentas.Cliente ? ("Ventas por cliente", "Cliente") : por == AgruparVentas.Categoria ? ("Ventas por categoría", "Categoría") : ("Ventas por proveedor", "Proveedor");
+                : por == AgruparVentas.Cliente ? ("Ventas por cliente", "Cliente") : por == AgruparVentas.Categoria ? ("Ventas por categoría", "Categoría") : por == AgruparVentas.Caja ? ("Ventas por caja", "Caja") : ("Ventas por proveedor", "Proveedor");
             var r = Nuevo(titulo, desde, hasta);
             r.Columnas.AddRange(new[]
             {
@@ -194,8 +195,8 @@ namespace Kexi.Data
                         : "SELECT p.ID, c.NOMBRE FROM PRODUCTOS p LEFT JOIN PROVEEDORES c ON c.ID = p.PROVEEDOR_ID", transaction: tx).ToDictionary(p => p.id, p => p.nombre);
                 else if (por != AgruparVentas.Hora && por != AgruparVentas.DiaSemana)
                 {
-                    const string datos = "SELECT v.ID, u.NOMBRE AS CAJERO, COALESCE(pu.NOMBRE, u.NOMBRE) AS VENDEDOR, b.NOMBRE AS BODEGA, l.NOMBRE AS LISTA, c.NOMBRE || COALESCE(' (' || c.RUT || ')', '') AS CLIENTE FROM VENTAS v " +
-                        "JOIN SESIONES_CAJA s ON s.ID = v.SESION_CAJA_ID JOIN USUARIOS u ON u.ID = s.USUARIO_ID JOIN BODEGAS b ON b.ID = v.BODEGA_ID LEFT JOIN PREVENTAS p ON p.ID = v.PREVENTA_ID LEFT JOIN USUARIOS pu ON pu.ID = p.USUARIO_ID " +
+                    const string datos = "SELECT v.ID, u.NOMBRE AS CAJERO, COALESCE(pu.NOMBRE, u.NOMBRE) AS VENDEDOR, b.NOMBRE AS BODEGA, q.NOMBRE AS CAJA, l.NOMBRE AS LISTA, c.NOMBRE || COALESCE(' (' || c.RUT || ')', '') AS CLIENTE FROM VENTAS v " +
+                        "JOIN SESIONES_CAJA s ON s.ID = v.SESION_CAJA_ID JOIN USUARIOS u ON u.ID = s.USUARIO_ID JOIN CAJAS q ON q.ID = s.CAJA_ID JOIN BODEGAS b ON b.ID = v.BODEGA_ID LEFT JOIN PREVENTAS p ON p.ID = v.PREVENTA_ID LEFT JOIN USUARIOS pu ON pu.ID = p.USUARIO_ID " +
                         "LEFT JOIN LISTAS_PRECIOS l ON l.ID = v.LISTA_ID LEFT JOIN CLIENTES c ON c.ID = v.CLIENTE_ID ";
                     var rango = new { desde = desde.Date, hasta = hasta.Date.AddDays(1) };
                     foreach (var v in cn.Query<DatosVenta>(datos + "WHERE v.FECHA >= @desde AND v.FECHA < @hasta", rango, tx)
@@ -212,6 +213,7 @@ namespace Kexi.Data
                     case AgruparVentas.Proveedor: return productos[m.ProductoId] ?? "(Sin proveedor)";
                     case AgruparVentas.Cajero: return ventas[m.VentaId].Cajero;
                     case AgruparVentas.Vendedor: return ventas[m.VentaId].Vendedor;
+                    case AgruparVentas.Caja: return ventas[m.VentaId].Caja;
                     case AgruparVentas.Bodega: return ventas[m.VentaId].Bodega;
                     case AgruparVentas.Lista: return ventas[m.VentaId].Lista ?? "Precio normal";
                     default: return ventas[m.VentaId].Cliente ?? "(Sin cliente)";

@@ -29,7 +29,7 @@ namespace Kexi.Data
             var autoriza = p.DescuentoAutorizaId;
             Db.EnTransaccion((cn, tx) =>
             {
-                p.DescuentoAutorizaId = VentaRepo.ExigirDescuento(cn, tx, p.ClienteId, p.ListaId, p.Descuento > 0 || p.Lineas.Any(l => l.Descuento > 0), autoriza, usuarioId)
+                p.DescuentoAutorizaId = VentaRepo.ExigirDescuento(cn, tx, p.ClienteId, p.ListaId, p.Descuento > 0 || p.Lineas.Any(l => l.Descuento > 0), autoriza, usuarioId, p.SesionCajaId, id == 0 ? (int?)null : id)
                     ? autoriza ?? usuarioId : (int?)null;
                 var datos = new
                 {

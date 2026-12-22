@@ -69,7 +69,7 @@ namespace Kexi.Core
             t.Separador();
             t.Par("Fecha:", v.Fecha.ToString("dd-MM-yyyy HH:mm", CultureInfo.InvariantCulture));
             t.Par("Cajero:", v.CajeroNombre);
-            t.Par("Caja:", v.EquipoNombre);
+            t.Par("Caja:", v.CajaNombre);
             if (v.VendedorNombre != null) t.Par("Vendedor:", v.VendedorNombre);
             t.Cliente(v.ClienteNombre, v.ClienteRut);
             t.Separador();
@@ -239,7 +239,7 @@ namespace Kexi.Core
             t.Centro(m.EsIngreso ? "INGRESO DE EFECTIVO" : "RETIRO DE EFECTIVO", negrita: true);
             t.Separador();
             t.Par("Fecha:", m.Fecha.ToString("dd-MM-yyyy HH:mm", CultureInfo.InvariantCulture));
-            t.Par("Caja:", m.EquipoNombre);
+            t.Par("Caja:", m.CajaNombre);
             t.Par("Lo hizo:", m.UsuarioNombre);
             t.Izquierda("Motivo: " + m.Motivo);
             t.Separador();
@@ -256,7 +256,7 @@ namespace Kexi.Core
             t.Encabezado(n);
             t.Centro(c.CerradaEn == null ? "CAJA ABIERTA" : "CIERRE DE CAJA", negrita: true);
             t.Separador();
-            t.Par("Caja:", c.EquipoNombre);
+            t.Par("Caja:", c.CajaNombre);
             t.Par("Cajero:", c.UsuarioNombre);
             t.Par("Abierta:", Hora(c.AbiertaEn));
             if (c.CerradaEn.HasValue)
@@ -266,8 +266,8 @@ namespace Kexi.Core
             }
             t.Separador();
             t.Par($"VENTAS ({r.CantidadVentas})", Clp.Formatear(r.TotalVentas), negrita: true);
-            foreach (var (nombre, monto) in new[] { ("Efectivo", r.Efectivo), ("Tarjeta de débito", r.Debito), ("Tarjeta de crédito", r.Credito), ("Transferencia", r.Transferencia), ("A crédito", r.ACredito) })
-                if (monto != 0) t.Par("  " + nombre, Clp.Formatear(monto));
+            foreach (var p in r.Pagos)
+                if (p.Monto != 0) t.Par("  " + p.MedioNombre, Clp.Formatear(p.Monto));
             if (r.AbonosOtros != 0) t.Par("Abonos sin efectivo", Clp.Formatear(r.AbonosOtros));
             if (r.DevueltoOtros != 0) t.Par("Devuelto sin efectivo", Clp.Formatear(-r.DevueltoOtros));
             t.Separador();

@@ -22,10 +22,11 @@ namespace Kexi.Data
                     throw new ValidacionException("La caja la abrió otro usuario. Debe cerrarse antes de vender con el suyo.");
 
                 if (v.PreventaId.HasValue) PreventaRepo.Bloquear(cn, tx, v.PreventaId.Value, v.PreventaVersion); // que no se cobre dos veces
-                if (!ExigirDescuento(cn, tx, v.ClienteId, v.ListaId, v.Descuento > 0 || v.Lineas.Any(l => l.Descuento > 0), v.DescuentoAutorizaId, usuarioId)) v.DescuentoAutorizaId = null;
+                if (!ExigirDescuento(cn, tx, v.ClienteId, v.ListaId, v.Descuento > 0 || v.Lineas.Any(l => l.Descuento > 0), v.DescuentoAutorizaId, usuarioId, v.SesionCajaId, v.PreventaId)) v.DescuentoAutorizaId = null;
                 bool permitirSinStock = Config(cn, tx, "PERMITIR_VENTA_SIN_STOCK", "NO") == "SI";
                 v.IvaPorcentaje = decimal.Parse(Config(cn, tx, "IVA_PORCENTAJE", "19"), CultureInfo.InvariantCulture);
                 ValidarPagos(v);
+                MedioPagoRepo.ExigirActivas(cn, tx, v.Pagos.Select(p => p.MedioPago));
                 CreditoRepo.ExigirCupo(cn, tx, v, usuarioId);
 
                 int bodega = BodegaRepo.IdDeCaja(cn, tx, v.SesionCajaId);
@@ -67,10 +68,13 @@ namespace Kexi.Data
         }
 
         /// <summary>Revisa que quien vende (o quien lo autorizó) pueda hacer descuentos. Devuelve si la venta los necesita.</summary>
-        internal static bool ExigirDescuento(System.Data.IDbConnection cn, System.Data.IDbTransaction tx, int? clienteId, int? listaId, bool hayDescuento, int? autorizaId, int usuarioId)
+        internal static bool ExigirDescuento(System.Data.IDbConnection cn, System.Data.IDbTransaction tx, int? clienteId, int? listaId, bool hayDescuento, int? autorizaId, int usuarioId, int? sesionCajaId, int? preventaId)
         {
-            // La lista del cliente se aplica sola; elegir otra a mano es como hacer un descuento
-            bool listaAMano = listaId.HasValue && cn.QueryFirstOrDefault<int?>("SELECT LISTA_ID FROM CLIENTES WHERE ID = @clienteId", new { clienteId }, tx) != listaId;
+            // La lista del cliente y la de la caja se aplican solas; elegir otra a mano es como hacer un descuento
+            bool listaAMano = listaId.HasValue && cn.QueryFirstOrDefault<int?>("SELECT LISTA_ID FROM CLIENTES WHERE ID = @clienteId", new { clienteId }, tx) != listaId
+                && cn.QueryFirstOrDefault<int?>("SELECT k.LISTA_ID FROM SESIONES_CAJA s JOIN CAJAS k ON k.ID = s.CAJA_ID WHERE s.ID = @sesionCajaId", new { sesionCajaId }, tx) != listaId
+                // ...y la que una preventa ya traía sin necesitar permiso (por ejemplo, la de otra caja)
+                && cn.ExecuteScalar<int>("SELECT COUNT(*) FROM PREVENTAS WHERE ID = @preventaId AND LISTA_ID = @listaId AND DESCUENTO_AUTORIZA_ID IS NULL", new { preventaId, listaId }, tx) == 0;
             if (!hayDescuento && !listaAMano) return false;
             AuditoriaRepo.Exigir(cn, tx, autorizaId ?? usuarioId, Permisos.Descuento, hayDescuento ? "Su usuario no tiene permiso para hacer descuentos." : "Su usuario no tiene permiso para elegir la lista de precios.");
             return true;
@@ -84,10 +88,10 @@ namespace Kexi.Data
         internal static Venta Obtener(System.Data.IDbConnection cn, System.Data.IDbTransaction tx, int id)
         {
             var v = cn.QueryFirstOrDefault<Venta>(
-                "SELECT v.ID, v.FOLIO, v.FECHA, v.SESION_CAJA_ID, v.DESCUENTO, v.IVA_PORCENTAJE, v.CREDITO_VENCE, u.NOMBRE AS CAJERO_NOMBRE, e.NOMBRE AS EQUIPO_NOMBRE, " +
+                "SELECT v.ID, v.FOLIO, v.FECHA, v.SESION_CAJA_ID, v.DESCUENTO, v.IVA_PORCENTAJE, v.CREDITO_VENCE, u.NOMBRE AS CAJERO_NOMBRE, q.NOMBRE AS CAJA_NOMBRE, " +
                 "v.CLIENTE_ID, c.NOMBRE AS CLIENTE_NOMBRE, c.RUT AS CLIENTE_RUT, v.PREVENTA_ID, " +
                 "(SELECT pu.NOMBRE FROM PREVENTAS pv JOIN USUARIOS pu ON pu.ID = pv.USUARIO_ID WHERE pv.ID = v.PREVENTA_ID AND pv.USUARIO_ID <> s.USUARIO_ID) AS VENDEDOR_NOMBRE " +
-                "FROM VENTAS v JOIN SESIONES_CAJA s ON s.ID = v.SESION_CAJA_ID JOIN USUARIOS u ON u.ID = s.USUARIO_ID JOIN EQUIPOS e ON e.ID = s.EQUIPO_ID " +
+                "FROM VENTAS v JOIN SESIONES_CAJA s ON s.ID = v.SESION_CAJA_ID JOIN USUARIOS u ON u.ID = s.USUARIO_ID JOIN CAJAS q ON q.ID = s.CAJA_ID " +
                 "LEFT JOIN CLIENTES c ON c.ID = v.CLIENTE_ID WHERE v.ID = @id", new { id }, tx);
             if (v == null) return null;
             v.Lineas = cn.Query<LineaVenta>(
@@ -110,13 +114,13 @@ namespace Kexi.Data
                 : "v.FECHA >= @desde AND v.FECHA < @hasta " + (usuarioId.HasValue ? "AND s.USUARIO_ID = @usuarioId " : "");
             using (var cn = Db.Abrir())
                 return cn.Query<VentaResumen>(
-                    $"SELECT FIRST {Math.Max(1, max)} v.ID, v.FOLIO, v.FECHA, u.NOMBRE AS CAJERO_NOMBRE, e.NOMBRE AS EQUIPO_NOMBRE, " +
+                    $"SELECT FIRST {Math.Max(1, max)} v.ID, v.FOLIO, v.FECHA, u.NOMBRE AS CAJERO_NOMBRE, q.NOMBRE AS CAJA_NOMBRE, " +
                     "(SELECT SUM(d.TOTAL_LINEA) FROM VENTA_DETALLE d WHERE d.VENTA_ID = v.ID) - v.DESCUENTO AS TOTAL, " +
                     "(SELECT CAST(LIST(m.NOMBRE, ' + ') AS VARCHAR(200)) FROM VENTA_PAGOS p JOIN MEDIOS_PAGO m ON m.CODIGO = p.MEDIO_PAGO WHERE p.VENTA_ID = v.ID) AS MEDIOS, c.NOMBRE AS CLIENTE_NOMBRE, " +
                     "(SELECT SUM(d.CANTIDAD) FROM VENTA_DETALLE d WHERE d.VENTA_ID = v.ID) AS CANTIDAD_VENDIDA, " +
                     "COALESCE((SELECT SUM(nd.CANTIDAD) FROM NOTA_CREDITO_DETALLE nd JOIN NOTAS_CREDITO n ON n.ID = nd.NOTA_CREDITO_ID WHERE n.VENTA_ID = v.ID), 0) AS CANTIDAD_DEVUELTA, " +
                     "COALESCE((SELECT SUM(n.MONTO_DEVUELTO) FROM NOTAS_CREDITO n WHERE n.VENTA_ID = v.ID), 0) AS MONTO_DEVUELTO " +
-                    "FROM VENTAS v JOIN SESIONES_CAJA s ON s.ID = v.SESION_CAJA_ID JOIN USUARIOS u ON u.ID = s.USUARIO_ID JOIN EQUIPOS e ON e.ID = s.EQUIPO_ID " +
+                    "FROM VENTAS v JOIN SESIONES_CAJA s ON s.ID = v.SESION_CAJA_ID JOIN USUARIOS u ON u.ID = s.USUARIO_ID JOIN CAJAS q ON q.ID = s.CAJA_ID " +
                     "LEFT JOIN CLIENTES c ON c.ID = v.CLIENTE_ID WHERE " + filtro +
                     "ORDER BY v.FECHA DESC, v.ID DESC",
                     new { desde = desde.Date, hasta = hasta.Date.AddDays(1), usuarioId, folio }).ToList();

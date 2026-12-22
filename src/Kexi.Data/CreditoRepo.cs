@@ -105,6 +105,7 @@ namespace Kexi.Data
             {
                 if (a.MedioPago == MediosPago.ACredito || cn.ExecuteScalar<int>("SELECT COUNT(*) FROM MEDIOS_PAGO WHERE CODIGO = @m", new { m = a.MedioPago ?? "" }, tx) == 0)
                     throw new ValidacionException("Elija cómo paga.");
+                MedioPagoRepo.ExigirActivas(cn, tx, new[] { a.MedioPago });
                 if (a.SesionCajaId.HasValue && CajaRepo.BloquearAbierta(cn, tx, a.SesionCajaId.Value) != quien.Id && !quien.EsAdmin)
                     throw new ValidacionException("La caja la abrió otro usuario. Debe cerrarse antes de recibir dinero con el suyo.");
                 var e = Bloquear(cn, tx, a.ClienteId);

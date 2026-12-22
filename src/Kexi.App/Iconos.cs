@@ -51,7 +51,7 @@ namespace Kexi.App
             ("Desactivar", Icono.Quitar), ("Activar", Icono.Activar), ("Imprimir", Icono.Imprimir), ("Ver documento", Icono.Documento),
             ("Volver", Icono.Volver), ("Devolver", Icono.Volver), ("Hacer devolución", Icono.Volver), ("Historial", Icono.Reloj),
             ("Elegir archivo", Icono.Carpeta), ("Elegir producto", Icono.Lupa), ("Elegir", Icono.Ok), ("Abrir carpeta", Icono.Carpeta),
-            ("Abrir caja", Icono.Caja), ("Ingreso", Icono.Entrada), ("Retiro", Icono.Salida), ("Importar", Icono.Entrada),
+            ("Abrir caja", Icono.Caja), ("Abrir o cerrar", Icono.Caja), ("Copiar", Icono.Lista), ("Ingreso", Icono.Entrada), ("Retiro", Icono.Salida), ("Importar", Icono.Entrada),
             ("Crear plantilla", Icono.Documento), ("Respaldar", Icono.Guardar), ("Restaurar", Icono.Volver), ("Descuento", Icono.Porcentaje),
             ("Aplicar", Icono.Ok), ("Anular", Icono.Quitar), ("Poner en 0", Icono.Quitar),
             ("Historial", Icono.Reloj), ("Ver (Enter)", Icono.Documento), ("Ver etiquetas", Icono.Documento), ("Cambiar", Icono.Editar), ("Hacer pedido", Icono.Documento), ("Recibir", Icono.Entrada), ("Agregar lo que falta", Icono.Mas), ("No esperar", Icono.Cerrar), ("Regalar", Icono.Producto), ("Abonar", Icono.Entrada), ("Pagar todo", Icono.Ok), ("Estado de cuenta", Icono.Documento), ("Ver cuenta", Icono.Lista), ("GUARDAR", Icono.Guardar), ("Pendientes", Icono.Reloj), ("Abrir", Icono.Ok), ("Precios", Icono.Porcentaje), ("Listas e historial", Icono.Reloj),

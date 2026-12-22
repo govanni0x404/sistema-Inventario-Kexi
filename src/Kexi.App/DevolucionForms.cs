@@ -81,7 +81,7 @@ namespace Kexi.App
             foreach (var d in docs)
             {
                 var fila = _grilla.Rows[_grilla.Rows.Add(d.Folio.ToString("000000"), d.Fecha.ToString("dd-MM-yyyy HH:mm"), d.CajeroNombre,
-                    d.EquipoNombre, d.ClienteNombre, d.Medios, d.Estado, Clp.Formatear(d.Total))];
+                    d.CajaNombre, d.ClienteNombre, d.Medios, d.Estado, Clp.Formatear(d.Total))];
                 fila.Tag = d.Id;
                 if (!VerNotas && d.CantidadDevuelta > 0) fila.Cells[6].Style.ForeColor = Estilo.Error;
             }
@@ -112,15 +112,17 @@ namespace Kexi.App
             if (VerNotas || _grilla.CurrentRow == null) return;
             Venta v = null;
             SesionCaja caja = null;
+            List<MedioPago> medios = null;
             if (!Ui.Intentar(this, () =>
             {
                 v = VentaRepo.Obtener((int)_grilla.CurrentRow.Tag);
                 caja = CajaRepo.Abierta(ConfigEquipo.Actual.NombreEquipo);
+                medios = MedioPagoRepo.DeDinero();
             }) || v == null) return;
             if (v.Lineas.All(l => l.Disponible <= 0)) { Ui.Aviso(this, "Esta venta ya se devolvió completa."); return; }
 
             int notaId;
-            using (var f = new DevolucionForm(v, caja))
+            using (var f = new DevolucionForm(v, caja, medios))
             {
                 if (f.ShowDialog(this) != DialogResult.OK) return;
                 notaId = f.NotaId;
@@ -151,15 +153,13 @@ namespace Kexi.App
         private readonly ComboBox _cboMedio = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList };
         private readonly CheckBox _chkStock = new CheckBox { Text = "Los productos vuelven al stock (desmarque si vienen dañados o vencidos)", AutoSize = true, Checked = true };
         private readonly Label _lblTotal = new Label { AutoSize = true, Font = Estilo.Titulo, ForeColor = Estilo.Acento };
-        private readonly (string codigo, string nombre)[] Medios =
-        {
-            (MediosPago.Efectivo, "Efectivo"), (MediosPago.Debito, "Tarjeta de débito"), (MediosPago.Credito, "Tarjeta de crédito"), (MediosPago.Transferencia, "Transferencia")
-        };
+        private readonly List<MedioPago> _medios;
 
         public int NotaId { get; private set; }
 
-        public DevolucionForm(Venta venta, SesionCaja caja)
+        public DevolucionForm(Venta venta, SesionCaja caja, List<MedioPago> medios)
         {
+            _medios = medios;
             _venta = venta;
             _caja = caja;
             _pagado = CalculoDevolucion.PagadoPorLinea(venta);
@@ -196,10 +196,10 @@ namespace Kexi.App
             Ui.Campo(abajo, "Devolver en:", _cboMedio);
             Ui.Completo(abajo, _chkStock);
             Ui.Completo(abajo, _lblTotal);
-            if (venta.Pagos.Any(p => p.MedioPago == MediosPago.ACredito)) Medios = Medios.Concat(new[] { (MediosPago.ACredito, "A crédito (se descuenta de lo que debe)") }).ToArray();
-            foreach (var m in Medios) _cboMedio.Items.Add(m.nombre);
+            if (venta.Pagos.Any(p => p.MedioPago == MediosPago.ACredito)) _medios.Add(new MedioPago { Codigo = MediosPago.ACredito, Nombre = "A crédito (se descuenta de lo que debe)" });
+            _cboMedio.Items.AddRange(_medios.ToArray());
             // Propone el mismo medio con que se pagó; si fueron varios, el primero
-            _cboMedio.SelectedIndex = Math.Max(0, Array.FindIndex(Medios, m => m.codigo == (venta.Pagos.FirstOrDefault(p => p.MedioPago == MediosPago.ACredito) ?? venta.Pagos.FirstOrDefault())?.MedioPago));
+            _cboMedio.SelectedIndex = Math.Max(0, _medios.FindIndex(m => m.Codigo == (venta.Pagos.FirstOrDefault(p => p.MedioPago == MediosPago.ACredito) ?? venta.Pagos.FirstOrDefault())?.MedioPago));
 
             var centro = new Panel { Dock = DockStyle.Fill, Padding = new Padding(12, 0, 12, 0) };
             centro.Controls.Add(_grilla);
@@ -254,7 +254,7 @@ namespace Kexi.App
                 r.Add(new LineaNota { VentaDetalleId = l.Id, Cantidad = c, Monto = monto });
             }
             _lblTotal.Text = error ? "Revise las cantidades"
-                : "A devolver: " + Clp.Formatear(NotaCredito.MontoAEntregar(r.Sum(x => x.Monto), Medios[_cboMedio.SelectedIndex].codigo));
+                : "A devolver: " + Clp.Formatear(NotaCredito.MontoAEntregar(r.Sum(x => x.Monto), _medios[_cboMedio.SelectedIndex].Codigo));
             _lblTotal.ForeColor = error ? Estilo.Error : Estilo.Acento;
             return error ? null : r;
         }
@@ -270,7 +270,7 @@ namespace Kexi.App
             var n = new NotaCredito
             {
                 VentaId = _venta.Id, Lineas = lineas, Motivo = _txtMotivo.Text, DevuelveStock = _chkStock.Checked,
-                MedioPago = Medios[_cboMedio.SelectedIndex].codigo, SesionCajaId = _caja?.Id
+                MedioPago = _medios[_cboMedio.SelectedIndex].Codigo, SesionCajaId = _caja?.Id
             };
             if (n.MedioPago == MediosPago.Efectivo && _caja == null)
             {

@@ -14,6 +14,18 @@ namespace Kexi.Core
         public const string ACredito = "A_CREDITO";
     }
 
+    /// <summary>Forma de pago que se puede usar en la caja.</summary>
+    public class MedioPago
+    {
+        public string Codigo { get; set; }
+        public string Nombre { get; set; }
+        public bool Activo { get; set; } = true;
+        public int Orden { get; set; }
+        /// <summary>Kexi hace cuentas especiales con estas: vuelto y arqueo, o deuda del cliente.</summary>
+        public bool EsFijo => Codigo == MediosPago.Efectivo || Codigo == MediosPago.ACredito;
+        public override string ToString() => Nombre;
+    }
+
     public class LineaVenta
     {
         public int Id { get; set; }
@@ -60,7 +72,7 @@ namespace Kexi.Core
         public string ClienteNombre { get; set; }
         public string ClienteRut { get; set; }
         public string CajeroNombre { get; set; }
-        public string EquipoNombre { get; set; }
+        public string CajaNombre { get; set; }
         /// <summary>Preventa, venta en espera o cotización de donde salió, o null.</summary>
         public int? PreventaId { get; set; }
         /// <summary>Versión de la preventa que se abrió para cobrar.</summary>
@@ -120,7 +132,7 @@ namespace Kexi.Core
         public int Folio { get; set; }
         public DateTime Fecha { get; set; }
         public string CajeroNombre { get; set; }
-        public string EquipoNombre { get; set; }
+        public string CajaNombre { get; set; }
         public long Total { get; set; }
         public string Medios { get; set; }
         public string ClienteNombre { get; set; }
@@ -138,7 +150,10 @@ namespace Kexi.Core
         public int Id { get; set; }
         public int UsuarioId { get; set; }
         public string UsuarioNombre { get; set; }
-        public string EquipoNombre { get; set; }
+        public int CajaId { get; set; }
+        public string CajaNombre { get; set; }
+        /// <summary>Lista de precios de la caja; null = precio normal.</summary>
+        public int? ListaId { get; set; }
         public DateTime AbiertaEn { get; set; }
         public long MontoInicial { get; set; }
     }
@@ -146,11 +161,9 @@ namespace Kexi.Core
     public class ResumenCaja
     {
         public int CantidadVentas { get; set; }
-        public long Efectivo { get; set; }
-        public long Debito { get; set; }
-        public long Credito { get; set; }
-        public long Transferencia { get; set; }
-        public long ACredito { get; set; }
+        /// <summary>Lo vendido con cada forma de pago: las que se usan hoy y las que ya no, si tienen ventas.</summary>
+        public List<PagoVenta> Pagos { get; set; } = new List<PagoVenta>();
+        public long Efectivo => Pagos.Where(p => p.MedioPago == MediosPago.Efectivo).Sum(p => p.Monto);
         public long AbonosEfectivo { get; set; }
         public long AbonosOtros { get; set; }
         public long Ingresos { get; set; }
@@ -158,7 +171,7 @@ namespace Kexi.Core
         public long DevueltoEfectivo { get; set; }
         public long DevueltoOtros { get; set; }
         public long MontoInicial { get; set; }
-        public long TotalVentas => Efectivo + Debito + Credito + Transferencia + ACredito;
+        public long TotalVentas => Pagos.Sum(p => p.Monto);
         /// <summary>Lo que debería haber en el cajón.</summary>
         public long EfectivoEsperado => MontoInicial + Efectivo + AbonosEfectivo + Ingresos - Retiros - DevueltoEfectivo;
     }

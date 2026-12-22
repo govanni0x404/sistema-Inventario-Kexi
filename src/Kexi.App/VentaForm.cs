@@ -45,7 +45,7 @@ namespace Kexi.App
         private ListaPrecios _lista; // null = precio normal
         private bool _listaAMano; // la eligió quien vende; si no, es la del cliente
         private readonly Dictionary<LineaVenta, (Producto producto, ProductoCodigo pack)> _origen = new Dictionary<LineaVenta, (Producto, ProductoCodigo)>(); // para recalcular al cambiar de lista
-        private readonly BotonKexi _btnLista = BotonLateral("Precios (F7)", 40);
+        private readonly BotonKexi _btnLista = BotonLateral("Precios: Normal (F7)", 40);
         private Preventa _preventa; // la que se abrió para seguir o cobrar
         private readonly BotonKexi _btnPendientes = BotonLateral("Pendientes (F9)", 40);
         private readonly Timer _timerPendientes = new Timer { Interval = 15_000 };
@@ -58,7 +58,7 @@ namespace Kexi.App
         public VentaForm(SesionCaja sesion)
         {
             _sesion = sesion;
-            Text = SoloPreventa ? $"Preventa - {Sesion.Usuario.Nombre}" : $"Punto de venta - {sesion.EquipoNombre} - {sesion.UsuarioNombre}";
+            Text = SoloPreventa ? $"Preventa - {Sesion.Usuario.Nombre}" : $"Punto de venta - {sesion.CajaNombre} - {sesion.UsuarioNombre}";
             Font = Estilo.Normal;
             WindowState = FormWindowState.Maximized;
             StartPosition = FormStartPosition.CenterParent;
@@ -94,6 +94,7 @@ namespace Kexi.App
                 tabla.Controls.Add(secundarios[i], i % 2, i / 2);
             }
             _btnLista.Margin = new Padding(0, 3, 0, 3);
+            _btnLista.AutoEllipsis = true;
             tabla.SetColumnSpan(_btnLista, 2);
             foreach (var c in new Control[] { tabla, btnCobrar, _lblDetalle, total })
             {
@@ -168,7 +169,7 @@ namespace Kexi.App
                 if (_grilla.Rows.Count > 0 && !Ui.Confirmar(this, _preventa != null ? $"{Nombre(_preventa)} sigue pendiente, sin los cambios que le haya hecho ahora. ¿Salir?"
                     : SoloPreventa ? "Hay una preventa sin guardar. ¿Salir y perderla?" : "Hay una venta sin cobrar. ¿Salir y perderla?")) e.Cancel = true;
             };
-            Load += (s, e) => { Ui.Intentar(this, () => { _bodegaId = BodegaRepo.DeEsteEquipo().Id; _listas = PrecioRepo.Listas(); _letras = ConfigNegocio.LetrasBuscar(); }); _btnLista.Visible = _listas.Count > 0; CargarBotones(); ContarPendientes(); };
+            Load += (s, e) => { Ui.Intentar(this, () => { _bodegaId = SoloPreventa ? BodegaRepo.DeEsteEquipo().Id : BodegaRepo.DeCaja(_sesion.Id); _listas = PrecioRepo.Listas(); _letras = ConfigNegocio.LetrasBuscar(); }); _lista = ListaAutomatica(); Refrescar(); _btnLista.Visible = _listas.Count > 0; CargarBotones(); ContarPendientes(); };
             Shown += (s, e) => _txtEscanear.Focus();
             Refrescar();
         }
@@ -555,11 +556,14 @@ namespace Kexi.App
                 if (f.ShowDialog(this) == DialogResult.OK)
                 {
                     _cliente = f.Elegido; // null = venta sin cliente
-                    if (!_listaAMano) UsarLista(_listas.FirstOrDefault(l => l.Id == _cliente?.ListaId));
+                    if (!_listaAMano) UsarLista(ListaAutomatica());
                 }
             Refrescar();
             _txtEscanear.Focus();
         }
+
+        /// <summary>La que corresponde si nadie elige otra: la del cliente y, si no tiene, la de esta caja.</summary>
+        private ListaPrecios ListaAutomatica() => _listas.FirstOrDefault(l => l.Id == _cliente?.ListaId) ?? _listas.FirstOrDefault(l => l.Id == _sesion?.ListaId);
 
         private void ElegirLista()
         {
@@ -572,7 +576,7 @@ namespace Kexi.App
                 var i = menu.Items.Add((l?.Nombre ?? "Normal").Replace("&", "&&") + (l == _lista ? "  ✔" : ""));
                 i.Click += (s, e) =>
                 {
-                    _listaAMano = l?.Id != _cliente?.ListaId;
+                    _listaAMano = l != ListaAutomatica();
                     UsarLista(l);
                     Refrescar();
                     _txtEscanear.Focus();
@@ -627,6 +631,7 @@ namespace Kexi.App
         {
             long subtotal = Lineas.Sum(l => l.Total), desc = DescuentoGeneral(subtotal);
             _lblTotal.Text = Clp.Formatear(subtotal - desc);
+            _btnLista.Text = $"Precios: {_lista?.Nombre ?? "Normal"} (F7)";
             _lblDetalle.Text = (_preventa != null ? Nombre(_preventa) + "\n" : "") + (_cliente != null ? $"Cliente: {_cliente.Nombre}\n" : "") + (_lista != null ? $"Lista: {_lista.Nombre}\n" : "") + $"{_grilla.Rows.Count} producto(s)" +
                 (desc > 0 ? $"\nSubtotal: {Clp.Formatear(subtotal)}\nDescuento{(_descuentoPorcentaje > 0 ? $" {_descuentoPorcentaje:0.##}%" : "")}: {Clp.Formatear(-desc)}" : "");
         }
@@ -663,7 +668,8 @@ namespace Kexi.App
             {
                 Id = _preventa?.Id ?? 0, Numero = _preventa?.Numero ?? 0, Version = _preventa?.Version ?? 0, Nota = _preventa?.Nota, IvaPorcentaje = iva,
                 Tipo = _preventa?.Tipo ?? (SoloPreventa ? TiposPreventa.Preventa : TiposPreventa.Espera), ValidaHasta = _preventa?.ValidaHasta ?? DateTime.Today,
-                ClienteId = _cliente?.Id, ListaId = _lista?.Id, Lineas = lineas, Descuento = DescuentoGeneral(lineas.Sum(l => l.Total)), DescuentoAutorizaId = AutorizaId
+                ClienteId = _cliente?.Id, ListaId = _lista?.Id, Lineas = lineas, Descuento = DescuentoGeneral(lineas.Sum(l => l.Total)), DescuentoAutorizaId = AutorizaId,
+                SesionCajaId = _sesion?.Id
             };
             using (var f = new GuardarPreventaForm(p))
                 if (f.ShowDialog(this) != DialogResult.OK) { _txtEscanear.Focus(); return; }
@@ -723,7 +729,7 @@ namespace Kexi.App
             _preventa = p;
             _cliente = cliente;
             _lista = _listas.FirstOrDefault(l => l.Id == p.ListaId);
-            _listaAMano = _lista?.Id != cliente?.ListaId;
+            _listaAMano = _lista != ListaAutomatica();
             _descuentoMonto = p.Descuento;
             var fuera = new List<string>();
             bool cambio = false;
@@ -773,7 +779,7 @@ namespace Kexi.App
             _origen.Clear();
             _preventa = null;
             _cliente = null;
-            _lista = null;
+            _lista = ListaAutomatica();
             _listaAMano = false;
             _autoriza = null;
             _descuentoMonto = 0;
@@ -847,12 +853,13 @@ namespace Kexi.App
         }
     }
 
-    /// <summary>Cobro con uno o varios medios de pago. Calcula el redondeo del efectivo y el vuelto.</summary>
+    /// <summary>Cobro con una o varias formas de pago. Calcula el redondeo del efectivo y el vuelto.</summary>
     internal class CobroForm : Ventana
     {
         private readonly Venta _venta;
         private readonly long _total;
-        private readonly TextBox _efectivo = Ui.TextoPesos(), _debito = Ui.TextoPesos(), _credito = Ui.TextoPesos(), _transferencia = Ui.TextoPesos(), _aCredito = Ui.TextoPesos();
+        private readonly TextBox _efectivo = Ui.TextoPesos(), _aCredito = Ui.TextoPesos();
+        private readonly List<(MedioPago medio, TextBox txt)> _medios = new List<(MedioPago, TextBox)>(); // en el orden de sus teclas: F1, F2...
         private EstadoCredito _cuenta; // del cliente de la venta
         private readonly Label _lblResultado = new Label { Height = 76, Font = Estilo.Fuente(18f, FontStyle.Bold), TextAlign = ContentAlignment.MiddleCenter };
         private readonly Button _btnOk = Ui.Boton("Confirmar (Enter)", 160);
@@ -864,28 +871,23 @@ namespace Kexi.App
         {
             _venta = venta;
             _total = venta.Lineas.Sum(l => l.Total) - venta.Descuento;
-            Ui.EstiloDialogo(this, "Cobrar", 540, 590);
+            var medios = new List<MedioPago>();
+            Ui.Intentar(this, () => medios = MedioPagoRepo.Listar());
+            // Si son muchas, van a la izquierda y el total con los billetes a la derecha: así cabe en pantallas chicas
+            bool ancho = medios.Count > 5;
+            Ui.EstiloDialogo(this, "Cobrar", ancho ? 940 : 540, ancho ? 500 : 590);
 
-            var t = Ui.Tabla(215);
-            Ui.Completo(t, new Label { Text = Clp.Formatear(_total), Font = Estilo.Fuente(28f, FontStyle.Bold), ForeColor = Estilo.Acento, Height = 56, TextAlign = ContentAlignment.MiddleCenter });
+            var t = Ui.Tabla(ancho ? 260 : 215);
+            var d = ancho ? Ui.Tabla(100) : t;
+            Ui.Completo(d, new Label { Text = Clp.Formatear(_total), Font = Estilo.Fuente(28f, FontStyle.Bold), ForeColor = Estilo.Acento, Height = 56, TextAlign = ContentAlignment.MiddleCenter });
             var fuente = Estilo.Fuente(13f);
-            foreach (var (etiqueta, txt) in new[] { ("Efectivo recibido (F1):", _efectivo), ("Tarjeta de débito (F2):", _debito), ("Tarjeta de crédito (F3):", _credito), ("Transferencia (F4):", _transferencia) })
-            {
-                txt.Font = fuente;
-                Ui.Campo(t, etiqueta, txt);
-                txt.TextChanged += (s, e) => Calcular(out _);
-                txt.Enter += (s, e) => BeginInvoke((Action)txt.SelectAll);
-            }
             // A crédito: solo con un cliente que tenga; el texto dice por qué no se puede
             if (venta.ClienteId.HasValue) Ui.Intentar(this, () => _cuenta = CreditoRepo.Estado(venta.ClienteId.Value));
             var fila = new TableLayoutPanel { Height = 34, ColumnCount = 2, RowCount = 1, Margin = Padding.Empty };
             fila.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 42));
             fila.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 58));
-            _aCredito.Font = fuente;
             _aCredito.Dock = DockStyle.Fill;
             _aCredito.Enabled = _cuenta?.Limite != null;
-            _aCredito.TextChanged += (s, e) => Calcular(out _);
-            _aCredito.Enter += (s, e) => BeginInvoke((Action)_aCredito.SelectAll);
             fila.Controls.Add(_aCredito, 0, 0);
             fila.Controls.Add(new Label
             {
@@ -893,7 +895,25 @@ namespace Kexi.App
                 Text = _cuenta == null ? "Elija antes el cliente (F6)" : _cuenta.Limite == null ? "Este cliente no tiene crédito"
                     : $"Debe {Clp.Formatear(_cuenta.Deuda)}" + (_cuenta.Vencido > 0 ? $" ({Clp.Formatear(_cuenta.Vencido)} atrasado)" : $" de {Clp.Formatear(_cuenta.Limite.Value)}")
             }, 1, 0);
-            Ui.Campo(t, "A crédito (F5):", fila);
+            foreach (var m in medios)
+            {
+                bool aCredito = m.Codigo == MediosPago.ACredito, efectivo = m.Codigo == MediosPago.Efectivo;
+                var txt = efectivo ? _efectivo : aCredito ? _aCredito : Ui.TextoPesos();
+                txt.Font = fuente;
+                _medios.Add((m, txt));
+                Ui.Campo<Control>(t, "", aCredito ? (Control)fila : txt);
+                var etiqueta = t.GetControlFromPosition(0, t.RowCount - 1);
+                etiqueta.AutoSize = false; // un nombre largo se corta con "..."
+                etiqueta.Height = 24;
+                etiqueta.Anchor = AnchorStyles.Left | AnchorStyles.Right;
+                ((Label)etiqueta).AutoEllipsis = true;
+                ((Label)etiqueta).UseMnemonic = false;
+                ((Label)etiqueta).TextAlign = ContentAlignment.MiddleLeft;
+                etiqueta.Margin = new Padding(3, 0, 3, 0);
+                etiqueta.Text = $"F{_medios.Count}  {(efectivo ? "Efectivo recibido" : m.Nombre)}";
+                txt.TextChanged += (s, e) => Calcular(out _);
+                txt.Enter += (s, e) => BeginInvoke((Action)txt.SelectAll);
+            }
             // Se toca cada billete que entrega el cliente y se van sumando. Escribir el monto a mano empieza de nuevo.
             var billetes = new TableLayoutPanel { Height = 84, ColumnCount = 4, RowCount = 2 };
             for (int i = 0; i < 4; i++) billetes.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 25));
@@ -914,12 +934,20 @@ namespace Kexi.App
                 });
             Billete("Borrar", () => { _efectivo.Clear(); _efectivo.Focus(); });
             _efectivo.TextChanged += (s, e) => _sumandoBilletes = false;
-            Ui.Completo(t, billetes);
-            Ui.Completo(t, _lblResultado);
+            Ui.Completo(d, billetes);
+            Ui.Completo(d, _lblResultado);
 
             var btnCancelar = Ui.Boton("Volver (Esc)");
             btnCancelar.DialogResult = DialogResult.Cancel;
             Controls.Add(t);
+            if (ancho)
+            {
+                Ui.Completo(t, new Label { AutoSize = true }); // la última fila se estira
+                Ui.Completo(d, new Label { AutoSize = true });
+                d.Dock = DockStyle.Right;
+                d.Width = 400;
+                Controls.Add(d);
+            }
             var btnRegalar = Ui.Boton("Regalar (F10)", 130);
             btnRegalar.Click += (s, e) => { EsRegalo = true; DialogResult = DialogResult.Cancel; };
             Controls.Add(Ui.BarraBotones(_btnOk, btnCancelar, btnRegalar));
@@ -931,7 +959,7 @@ namespace Kexi.App
         }
 
         private static long Valor(TextBox t) => Ui.LeerPesos(t.Text, out var v) ? v : 0;
-        private long Otros => Valor(_debito) + Valor(_credito) + Valor(_transferencia) + Valor(_aCredito);
+        private long Otros => _medios.Where(m => m.txt != _efectivo).Sum(m => Valor(m.txt));
         private long AEfectivo() => Math.Max(0, Clp.RedondearEfectivo(_total - Otros));
 
         private static void Poner(TextBox t, long monto)
@@ -940,13 +968,14 @@ namespace Kexi.App
             t.Focus();
         }
 
-        /// <summary>F1 a F4: pagar todo con ese medio (en efectivo, el monto exacto redondeado).</summary>
+        /// <summary>F1 a F9: pagar todo con esa forma de pago (en efectivo, el monto exacto redondeado).</summary>
         protected override bool ProcessCmdKey(ref Message msg, Keys tecla)
         {
             if (tecla == Keys.F10) { EsRegalo = true; DialogResult = DialogResult.Cancel; return true; }
-            var destino = tecla == Keys.F1 ? _efectivo : tecla == Keys.F2 ? _debito : tecla == Keys.F3 ? _credito : tecla == Keys.F4 ? _transferencia : tecla == Keys.F5 ? _aCredito : null;
+            int i = tecla - Keys.F1;
+            var destino = i >= 0 && i < _medios.Count ? _medios[i].txt : null;
             if (destino == null || !destino.Enabled) return base.ProcessCmdKey(ref msg, tecla);
-            foreach (var t in new[] { _efectivo, _debito, _credito, _transferencia, _aCredito }) if (t != destino) t.Clear();
+            foreach (var (_, t) in _medios) if (t != destino) t.Clear();
             Poner(destino, destino == _efectivo ? AEfectivo() : _total);
             return true;
         }
@@ -966,8 +995,8 @@ namespace Kexi.App
                 ok = true;
                 texto = recibido > aPagar ? "Vuelto " + Clp.Formatear(recibido - aPagar) : "Pago exacto";
                 if (aPagar > 0) pagos.Add(new PagoVenta { MedioPago = MediosPago.Efectivo, Monto = aPagar, Recibido = recibido });
-                foreach (var (medio, txt) in new[] { (MediosPago.Debito, _debito), (MediosPago.Credito, _credito), (MediosPago.Transferencia, _transferencia), (MediosPago.ACredito, _aCredito) })
-                    if (Valor(txt) > 0) pagos.Add(new PagoVenta { MedioPago = medio, Monto = Valor(txt) });
+                foreach (var (medio, txt) in _medios)
+                    if (txt != _efectivo && Valor(txt) > 0) pagos.Add(new PagoVenta { MedioPago = medio.Codigo, Monto = Valor(txt) });
             }
             _lblResultado.Text = texto;
             _lblResultado.ForeColor = ok ? Estilo.Ok : Estilo.Error;

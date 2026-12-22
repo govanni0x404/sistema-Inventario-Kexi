@@ -11,31 +11,178 @@ namespace Kexi.Data
     {
         public const long MontoMaximo = 999_999_999;
 
-        /// <summary>Caja abierta en este equipo, o null.</summary>
-        public static SesionCaja Abierta(string equipo)
+        // ---------------------------------------------------------------- Las cajas
+        private const string SelectCaja = "SELECT k.ID, k.NOMBRE, k.EQUIPO_ID, e.NOMBRE AS EQUIPO_NOMBRE, k.BODEGA_ID, b.NOMBRE AS BODEGA_NOMBRE, k.LISTA_ID, l.NOMBRE AS LISTA_NOMBRE, k.ACTIVO, u.NOMBRE AS ABIERTA_POR, " +
+            "(SELECT CAST(LIST(y.NOMBRE, ', ') AS VARCHAR(500)) FROM CAJA_USUARIOS x JOIN USUARIOS y ON y.ID = x.USUARIO_ID WHERE x.CAJA_ID = k.ID) AS USUARIOS FROM CAJAS k JOIN EQUIPOS e ON e.ID = k.EQUIPO_ID " +
+            "LEFT JOIN BODEGAS b ON b.ID = k.BODEGA_ID LEFT JOIN LISTAS_PRECIOS l ON l.ID = k.LISTA_ID LEFT JOIN SESIONES_CAJA s ON s.CAJA_ID = k.ID AND s.CERRADA_EN IS NULL LEFT JOIN USUARIOS u ON u.ID = s.USUARIO_ID ";
+
+        public static List<Caja> Listar(bool incluirInactivas = false)
         {
-            using (var cn = Db.Abrir())
-                return cn.QueryFirstOrDefault<SesionCaja>(
-                    "SELECT s.ID, s.USUARIO_ID, u.NOMBRE AS USUARIO_NOMBRE, e.NOMBRE AS EQUIPO_NOMBRE, s.ABIERTA_EN, s.MONTO_INICIAL " +
-                    "FROM SESIONES_CAJA s JOIN EQUIPOS e ON e.ID = s.EQUIPO_ID JOIN USUARIOS u ON u.ID = s.USUARIO_ID " +
-                    "WHERE e.NOMBRE = @e AND s.CERRADA_EN IS NULL", new { e = Recortar(equipo) });
+            using (var cn = Db.Abrir()) return cn.Query<Caja>(SelectCaja + (incluirInactivas ? "" : "WHERE k.ACTIVO ") + "ORDER BY k.NOMBRE").ToList();
         }
 
-        public static SesionCaja Abrir(string equipo, int usuarioId, long montoInicial)
+        public static List<int> UsuariosDe(int cajaId)
+        {
+            using (var cn = Db.Abrir()) return cn.Query<int>("SELECT USUARIO_ID FROM CAJA_USUARIOS WHERE CAJA_ID = @cajaId", new { cajaId }).ToList();
+        }
+
+        /// <summary>La primera vez, el equipo queda con una caja que lleva su nombre. Devuelve el Id del equipo.</summary>
+        public static int Asegurar(string equipo)
+        {
+            int id = 0;
+            Db.EnTransaccion((cn, tx) => id = Asegurar(cn, tx, equipo));
+            return id;
+        }
+
+        private static int Asegurar(IDbConnection cn, IDbTransaction tx, string equipo)
+        {
+            equipo = Recortar(equipo);
+            int id = AuditoriaRepo.EquipoId(cn, tx, equipo);
+            if (cn.ExecuteScalar<int>("SELECT COUNT(*) FROM CAJAS WHERE EQUIPO_ID = @id", new { id }, tx) > 0) return id;
+            var nombre = equipo;
+            for (int i = 2; cn.ExecuteScalar<int>("SELECT COUNT(*) FROM CAJAS WHERE UPPER(NOMBRE) = UPPER(@nombre)", new { nombre }, tx) > 0; i++)
+                nombre = (equipo.Length > 55 ? equipo.Substring(0, 55) : equipo) + " " + i;
+            cn.Execute("INSERT INTO CAJAS (NOMBRE, EQUIPO_ID) VALUES (@nombre, @id)", new { nombre, id }, tx);
+            return id;
+        }
+
+        /// <summary>
+        /// Las cajas de ese equipo que usa esa persona: las suyas; si no tiene, las que son de todos.
+        /// Un administrador que no tenga ninguna puede usar cualquiera.
+        /// </summary>
+        public static List<Caja> DeUsuario(string equipo, int usuarioId)
+        {
+            using (var cn = Db.Abrir()) return DeUsuario(cn, null, Recortar(equipo), usuarioId);
+        }
+
+        private static List<Caja> DeUsuario(IDbConnection cn, IDbTransaction tx, string equipo, int usuarioId)
+        {
+            var todas = cn.Query<Caja>(SelectCaja + "WHERE k.ACTIVO AND e.NOMBRE = @equipo ORDER BY k.NOMBRE", new { equipo }, tx).ToList();
+            var asignadas = new HashSet<int>(cn.Query<int>("SELECT CAJA_ID FROM CAJA_USUARIOS WHERE USUARIO_ID = @usuarioId", new { usuarioId }, tx));
+            var r = todas.FindAll(c => asignadas.Contains(c.Id));
+            if (r.Count == 0) r = todas.FindAll(c => c.Usuarios == null);
+            return r.Count == 0 && AuditoriaRepo.EsAdmin(cn, tx, usuarioId) ? todas : r;
+        }
+
+        /// <param name="usuarios">Quiénes la usan; vacío = cualquiera que pueda vender. null = no cambiar.</param>
+        public static void Guardar(Caja c, ICollection<int> usuarios)
+        {
+            c.Nombre = (c.Nombre ?? "").Trim();
+            if (c.Nombre.Length == 0) throw new ValidacionException("Ingrese el nombre de la caja.");
+            if (c.Nombre.Length > 60) throw new ValidacionException("El nombre no puede superar 60 caracteres.");
+            int id = c.Id;
+            Db.EnTransaccion((cn, tx) =>
+            {
+                c.Id = id;
+                AuditoriaRepo.ExigirAdmin(cn, tx);
+                if (cn.ExecuteScalar<int>("SELECT COUNT(*) FROM CAJAS WHERE UPPER(NOMBRE) = UPPER(@Nombre) AND ID <> @Id", new { c.Nombre, c.Id }, tx) > 0) throw new ValidacionException($"Ya existe la caja \"{c.Nombre}\".");
+                if (cn.ExecuteScalar<int>("SELECT COUNT(*) FROM EQUIPOS WHERE ID = @EquipoId", new { c.EquipoId }, tx) == 0) throw new ValidacionException("Elija el equipo donde está la caja.");
+                Caja antes = null;
+                if (id != 0)
+                {
+                    Bloquear(cn, tx, id);
+                    antes = cn.QueryFirst<Caja>(SelectCaja + "WHERE k.ID = @id", new { id }, tx);
+                    if (antes.AbiertaPor != null && (antes.EquipoId != c.EquipoId || antes.BodegaId != c.BodegaId))
+                        throw new ValidacionException($"La caja está abierta por {antes.AbiertaPor}. Ciérrela antes de cambiar su equipo o su bodega.");
+                }
+                ExigirDisponibles(cn, tx, c);
+                if (id == 0) c.Id = cn.ExecuteScalar<int>("INSERT INTO CAJAS (NOMBRE, EQUIPO_ID, BODEGA_ID, LISTA_ID) VALUES (@Nombre, @EquipoId, @BodegaId, @ListaId) RETURNING ID", new { c.Nombre, c.EquipoId, c.BodegaId, c.ListaId }, tx);
+                else cn.Execute("UPDATE CAJAS SET NOMBRE = @Nombre, EQUIPO_ID = @EquipoId, BODEGA_ID = @BodegaId, LISTA_ID = @ListaId WHERE ID = @Id", new { c.Nombre, c.EquipoId, c.BodegaId, c.ListaId, c.Id }, tx);
+                if (usuarios != null)
+                {
+                    cn.Execute("DELETE FROM CAJA_USUARIOS WHERE CAJA_ID = @Id", new { c.Id }, tx);
+                    foreach (var u in usuarios.Distinct()) cn.Execute("INSERT INTO CAJA_USUARIOS (CAJA_ID, USUARIO_ID) VALUES (@Id, @u)", new { c.Id, u }, tx);
+                }
+                var ahora = cn.QueryFirst<Caja>(SelectCaja + "WHERE k.ID = @Id", new { c.Id }, tx);
+                var cambios = new Cambios
+                {
+                    { "Nombre", antes?.Nombre, ahora.Nombre }, { "Equipo", antes?.EquipoNombre, ahora.EquipoNombre }, { "Bodega", antes?.BodegaNombre, ahora.BodegaNombre },
+                    { "Lista de precios", antes?.ListaNombre, ahora.ListaNombre }, { "La usan", antes?.Usuarios, ahora.Usuarios }
+                };
+                if (cambios.Count > 0) AuditoriaRepo.Registrar(cn, tx, "CAJA", c.Id, c.Nombre, cambios);
+            });
+        }
+
+        public static void CambiarActivo(int id, bool activo)
+        {
+            Db.EnTransaccion((cn, tx) =>
+            {
+                AuditoriaRepo.ExigirAdmin(cn, tx);
+                Bloquear(cn, tx, id);
+                var c = cn.QueryFirst<Caja>(SelectCaja + "WHERE k.ID = @id", new { id }, tx);
+                if (c.Activo == activo) return;
+                if (activo) ExigirDisponibles(cn, tx, c);
+                else if (c.AbiertaPor != null) throw new ValidacionException($"La caja está abierta por {c.AbiertaPor}. Ciérrela antes de desactivarla.");
+                cn.Execute("UPDATE CAJAS SET ACTIVO = @activo WHERE ID = @id", new { activo, id }, tx);
+                AuditoriaRepo.Registrar(cn, tx, "CAJA", id, c.Nombre, new Cambios { { "Estado", activo ? "Inactiva" : "Activa", activo ? "Activa" : "Inactiva" } });
+            });
+        }
+
+        private static void ExigirDisponibles(IDbConnection cn, IDbTransaction tx, Caja c)
+        {
+            if (c.BodegaId.HasValue) BodegaRepo.ExigirActiva(cn, tx, c.BodegaId.Value);
+            if (c.ListaId.HasValue && cn.ExecuteScalar<int>("SELECT COUNT(*) FROM LISTAS_PRECIOS WHERE ID = @ListaId AND ACTIVO", new { c.ListaId }, tx) == 0)
+                throw new ValidacionException("La lista de precios ya no está disponible. Elija otra.");
+        }
+
+        private static void Bloquear(IDbConnection cn, IDbTransaction tx, int id)
+        {
+            if (cn.QueryFirstOrDefault<int?>("SELECT ID FROM CAJAS WHERE ID = @id FOR UPDATE WITH LOCK", new { id }, tx) == null) throw new ValidacionException("La caja ya no existe.");
+        }
+
+        // ---------------------------------------------------------------- Abrir y cerrar
+        private const string SelectSesion = "SELECT s.ID, s.USUARIO_ID, u.NOMBRE AS USUARIO_NOMBRE, s.CAJA_ID, q.NOMBRE AS CAJA_NOMBRE, q.LISTA_ID, s.ABIERTA_EN, s.MONTO_INICIAL " +
+            "FROM SESIONES_CAJA s JOIN CAJAS q ON q.ID = s.CAJA_ID JOIN USUARIOS u ON u.ID = s.USUARIO_ID ";
+
+        /// <summary>
+        /// La caja abierta que corresponde a esa persona en ese equipo: la que abrió ella, o la que le tocaría pero tiene abierta otra persona.
+        /// null = no hay, o tiene una libre para abrir.
+        /// </summary>
+        /// <param name="usuarioId">null = quien entró a Kexi.</param>
+        public static SesionCaja Abierta(string equipo, int? usuarioId = null)
+        {
+            equipo = Recortar(equipo);
+            usuarioId = usuarioId ?? Sesion.Usuario?.Id;
+            using (var cn = Db.Abrir())
+            {
+                var abiertas = cn.Query<SesionCaja>(SelectSesion + "JOIN EQUIPOS e ON e.ID = s.EQUIPO_ID WHERE e.NOMBRE = @equipo AND s.CERRADA_EN IS NULL ORDER BY s.ID", new { equipo }).ToList();
+                var propia = abiertas.Find(s => s.UsuarioId == usuarioId);
+                if (propia != null || abiertas.Count == 0) return propia;
+                if (usuarioId == null) return abiertas[0];
+                var cajas = DeUsuario(cn, null, equipo, usuarioId.Value);
+                return cajas.Any(c => c.AbiertaPor == null) ? null : abiertas.Find(s => cajas.Any(c => c.Id == s.CajaId));
+            }
+        }
+
+        /// <summary>La apertura de esa caja, esté en el equipo que esté, o null si está cerrada.</summary>
+        public static SesionCaja DeCaja(int cajaId)
+        {
+            using (var cn = Db.Abrir()) return cn.QueryFirstOrDefault<SesionCaja>(SelectSesion + "WHERE s.CAJA_ID = @cajaId AND s.CERRADA_EN IS NULL", new { cajaId });
+        }
+
+        /// <param name="cajaId">null = la primera que le corresponda y esté libre.</param>
+        public static SesionCaja Abrir(string equipo, int usuarioId, long montoInicial, int? cajaId = null)
         {
             ValidarMonto(montoInicial, permiteCero: true);
             equipo = Recortar(equipo);
             Db.EnTransaccion((cn, tx) =>
             {
-                var equipoId = cn.QueryFirstOrDefault<int?>("SELECT ID FROM EQUIPOS WHERE NOMBRE = @equipo", new { equipo }, tx)
-                    ?? cn.ExecuteScalar<int>("INSERT INTO EQUIPOS (NOMBRE) VALUES (@equipo) RETURNING ID", new { equipo }, tx);
-                if (cn.ExecuteScalar<int>("SELECT COUNT(*) FROM SESIONES_CAJA WHERE EQUIPO_ID = @equipoId AND CERRADA_EN IS NULL", new { equipoId }, tx) > 0)
-                    throw new ValidacionException("La caja de este equipo ya está abierta.");
-                cn.Execute("INSERT INTO SESIONES_CAJA (EQUIPO_ID, USUARIO_ID, MONTO_INICIAL) VALUES (@equipoId, @usuarioId, @montoInicial)",
-                    new { equipoId, usuarioId, montoInicial }, tx);
+                int equipoId = Asegurar(cn, tx, equipo);
+                var mias = cajaId.HasValue && AuditoriaRepo.EsAdmin(cn, tx, usuarioId) ? cn.Query<Caja>(SelectCaja + "WHERE k.ACTIVO AND k.EQUIPO_ID = @equipoId", new { equipoId }, tx).ToList() : DeUsuario(cn, tx, equipo, usuarioId);
+                if (cajaId.HasValue) mias = mias.FindAll(c => c.Id == cajaId);
+                if (mias.Count == 0) throw new ValidacionException(cajaId.HasValue ? "Su usuario no puede abrir esa caja en este equipo." : SinCaja);
+                var libre = mias.Find(c => c.AbiertaPor == null) ?? mias[0];
+                Bloquear(cn, tx, libre.Id); // dos personas no la abren a la vez
+                if (cn.ExecuteScalar<int>("SELECT COUNT(*) FROM SESIONES_CAJA WHERE CAJA_ID = @Id AND CERRADA_EN IS NULL", new { libre.Id }, tx) > 0) throw new ValidacionException($"La caja \"{libre.Nombre}\" ya está abierta.");
+                if (cn.ExecuteScalar<int>("SELECT COUNT(*) FROM SESIONES_CAJA WHERE EQUIPO_ID = @equipoId AND USUARIO_ID = @usuarioId AND CERRADA_EN IS NULL", new { equipoId, usuarioId }, tx) > 0)
+                    throw new ValidacionException("Su usuario ya tiene otra caja abierta en este equipo. Ciérrela primero.");
+                cn.Execute("INSERT INTO SESIONES_CAJA (EQUIPO_ID, CAJA_ID, USUARIO_ID, MONTO_INICIAL) VALUES (@equipoId, @caja, @usuarioId, @montoInicial)",
+                    new { equipoId, caja = libre.Id, usuarioId, montoInicial }, tx);
             });
-            return Abierta(equipo);
+            return Abierta(equipo, usuarioId);
         }
+
+        public const string SinCaja = "Su usuario no tiene una caja en este equipo.\n\nUn administrador puede dársela en Herramientas > Control de caja.";
 
         public static ResumenCaja Resumen(int sesionId)
         {
@@ -54,19 +201,10 @@ namespace Kexi.Data
                 "COALESCE((SELECT SUM(a.PAGADO) FROM ABONOS a WHERE a.SESION_CAJA_ID = s.ID AND a.ANULADO_EN IS NULL AND a.MEDIO_PAGO = 'EFECTIVO'), 0) AS ABONOS_EFECTIVO, " +
                 "COALESCE((SELECT SUM(a.PAGADO) FROM ABONOS a WHERE a.SESION_CAJA_ID = s.ID AND a.ANULADO_EN IS NULL AND a.MEDIO_PAGO <> 'EFECTIVO'), 0) AS ABONOS_OTROS " +
                 "FROM SESIONES_CAJA s WHERE s.ID = @sesionId", new { sesionId }, tx);
-            foreach (var p in cn.Query<PagoVenta>(
-                "SELECT p.MEDIO_PAGO, SUM(p.MONTO) AS MONTO FROM VENTA_PAGOS p JOIN VENTAS v ON v.ID = p.VENTA_ID " +
-                "WHERE v.SESION_CAJA_ID = @sesionId GROUP BY p.MEDIO_PAGO", new { sesionId }, tx))
-            {
-                switch (p.MedioPago)
-                {
-                    case MediosPago.Efectivo: r.Efectivo = p.Monto; break;
-                    case MediosPago.Debito: r.Debito = p.Monto; break;
-                    case MediosPago.Credito: r.Credito = p.Monto; break;
-                    case MediosPago.Transferencia: r.Transferencia = p.Monto; break;
-                    case MediosPago.ACredito: r.ACredito = p.Monto; break;
-                }
-            }
+            var montos = cn.Query<PagoVenta>("SELECT p.MEDIO_PAGO, SUM(p.MONTO) AS MONTO FROM VENTA_PAGOS p JOIN VENTAS v ON v.ID = p.VENTA_ID " +
+                "WHERE v.SESION_CAJA_ID = @sesionId GROUP BY p.MEDIO_PAGO", new { sesionId }, tx).ToDictionary(p => p.MedioPago, p => p.Monto);
+            r.Pagos = cn.Query<MedioPago>("SELECT CODIGO, NOMBRE, ACTIVO FROM MEDIOS_PAGO ORDER BY ORDEN, CODIGO", transaction: tx).Where(m => m.Activo || montos.ContainsKey(m.Codigo))
+                .Select(m => new PagoVenta { MedioPago = m.Codigo, MedioNombre = m.Nombre, Monto = montos.TryGetValue(m.Codigo, out var x) ? x : 0 }).ToList();
             return r;
         }
 
@@ -108,8 +246,8 @@ namespace Kexi.Data
         }
 
         internal const string TextoMotivo = "COALESCE(k.NOMBRE || COALESCE(': ' || m.MOTIVO, ''), m.MOTIVO)";
-        private const string SelectMovimiento = "SELECT m.ID, m.FECHA, (m.TIPO = 'INGRESO') AS ES_INGRESO, m.MONTO, " + TextoMotivo + " AS MOTIVO, u.NOMBRE AS USUARIO_NOMBRE, e.NOMBRE AS EQUIPO_NOMBRE FROM CAJA_MOVIMIENTOS m " +
-            "JOIN SESIONES_CAJA s ON s.ID = m.SESION_CAJA_ID JOIN EQUIPOS e ON e.ID = s.EQUIPO_ID JOIN USUARIOS u ON u.ID = m.USUARIO_ID LEFT JOIN MOTIVOS_CAJA k ON k.ID = m.MOTIVO_ID ";
+        private const string SelectMovimiento = "SELECT m.ID, m.FECHA, (m.TIPO = 'INGRESO') AS ES_INGRESO, m.MONTO, " + TextoMotivo + " AS MOTIVO, u.NOMBRE AS USUARIO_NOMBRE, q.NOMBRE AS CAJA_NOMBRE FROM CAJA_MOVIMIENTOS m " +
+            "JOIN SESIONES_CAJA s ON s.ID = m.SESION_CAJA_ID JOIN CAJAS q ON q.ID = s.CAJA_ID JOIN USUARIOS u ON u.ID = m.USUARIO_ID LEFT JOIN MOTIVOS_CAJA k ON k.ID = m.MOTIVO_ID ";
 
         public static MovimientoCaja ObtenerMovimiento(int id)
         {
@@ -118,8 +256,8 @@ namespace Kexi.Data
 
         // ---------------------------------------------------------------- Historial
         public const int MaximoHistorial = 300;
-        private const string SelectCierre = "s.ID, e.NOMBRE AS EQUIPO_NOMBRE, u.NOMBRE AS USUARIO_NOMBRE, s.ABIERTA_EN, s.CERRADA_EN, c.NOMBRE AS CERRADA_POR, s.EFECTIVO_DECLARADO AS CONTADO, s.OBSERVACION " +
-            "FROM SESIONES_CAJA s JOIN EQUIPOS e ON e.ID = s.EQUIPO_ID JOIN USUARIOS u ON u.ID = s.USUARIO_ID LEFT JOIN USUARIOS c ON c.ID = s.CERRADA_POR_ID ";
+        private const string SelectCierre = "s.ID, q.NOMBRE AS CAJA_NOMBRE, u.NOMBRE AS USUARIO_NOMBRE, s.ABIERTA_EN, s.CERRADA_EN, c.NOMBRE AS CERRADA_POR, s.EFECTIVO_DECLARADO AS CONTADO, s.OBSERVACION " +
+            "FROM SESIONES_CAJA s JOIN CAJAS q ON q.ID = s.CAJA_ID JOIN USUARIOS u ON u.ID = s.USUARIO_ID LEFT JOIN USUARIOS c ON c.ID = s.CERRADA_POR_ID ";
 
         /// <param name="usuarioId">Solo las que abrió esa persona; null = todas.</param>
         public static List<CierreCaja> Historial(DateTime desde, int? usuarioId)

@@ -46,7 +46,7 @@ namespace Kexi.App
             if (Sesion.Usuario.EsAdmin) _cboTipo.Items.Add("Auditoría");
             _cboPeriodo.Items.AddRange(new object[] { "Hoy", "Ayer", "Últimos 7 días", "Este mes", "Mes pasado", "Este año", "Otras fechas" });
             _panelFechas.Controls.AddRange(new Control[] { Etiqueta("Período:"), _cboPeriodo, Etiqueta("Desde:"), _desde, Etiqueta("Hasta:"), _hasta });
-            _cboPor.Items.AddRange(new object[] { "Cajero", "Vendedor", "Hora", "Día de la semana", "Bodega", "Lista de precios", "Cliente", "Categoría", "Proveedor" }); // en el orden de AgruparVentas
+            _cboPor.Items.AddRange(new object[] { "Cajero", "Vendedor", "Hora", "Día de la semana", "Bodega", "Lista de precios", "Cliente", "Categoría", "Proveedor", "Caja" }); // en el orden de AgruparVentas
             _cboPor.SelectedIndex = 0;
             _panelAuditoria.Controls.AddRange(new Control[] { Etiqueta("Ver:"), _cboGrupo, Etiqueta("De:"), _cboUsuario });
             _cboGrupo.Items.AddRange(AuditoriaRepo.Grupos.Select(g => (object)g.nombre).ToArray());

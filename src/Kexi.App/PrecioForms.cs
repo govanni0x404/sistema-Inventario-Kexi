@@ -138,7 +138,14 @@ namespace Kexi.App
     // ======================= LISTAS DE PRECIOS =======================
     internal class ListasPreciosForm : ListaBaseForm<ListaPrecios>
     {
-        public ListasPreciosForm() : base("Listas de precios", Sesion.Usuario.Puede(Permisos.Precio)) { Size = new Size(820, 520); }
+        public ListasPreciosForm() : base("Listas de precios", Sesion.Usuario.Puede(Permisos.Precio))
+        {
+            Size = new Size(900, 520);
+            if (!Sesion.Usuario.Puede(Permisos.Precio)) return;
+            var copiar = Ui.Boton("Copiar precios...", 150);
+            copiar.Click += (s, e) => { using (var f = new CopiarListaForm(Seleccionado)) if (f.ShowDialog(this) == DialogResult.OK) Recargar(); };
+            AgregarBoton(copiar);
+        }
 
         protected override IEnumerable<Columna<ListaPrecios>> Columnas() => new[]
         {
@@ -158,6 +165,51 @@ namespace Kexi.App
         protected override bool EsActivo(ListaPrecios l) => l.Activo;
         protected override void CambiarActivo(ListaPrecios l, bool activo) => PrecioRepo.ActivarLista(l.Id, activo);
         protected override bool MismoItem(ListaPrecios a, ListaPrecios b) => a.Id == b.Id;
+    }
+
+    /// <summary>Pasa todos los precios de una lista a otra.</summary>
+    internal class CopiarListaForm : Ventana
+    {
+        public CopiarListaForm(ListaPrecios destino)
+        {
+            Ui.EstiloDialogo(this, "Copiar precios de una lista a otra", 520, 250);
+            var t = Ui.Tabla(150);
+            var de = Ui.Campo(t, "Copiar los precios de:", new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList });
+            var a = Ui.Campo(t, "A la lista:", new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList });
+            Ui.Completo(t, new Label
+            {
+                Text = "La segunda lista queda con los mismos precios que la primera, y los que tenía antes se reemplazan. Después puede cambiar los que quiera con \"Editar\".",
+                ForeColor = Estilo.TextoSuave, AutoSize = true, Margin = new Padding(3, 10, 3, 3)
+            });
+            de.Items.Add(new Opcion(null, "Normal (el precio de cada producto)"));
+            Ui.Intentar(this, () =>
+            {
+                foreach (var l in PrecioRepo.Listas())
+                {
+                    de.Items.Add(new Opcion(l.Id, l.Nombre));
+                    a.Items.Add(new Opcion(l.Id, l.Nombre));
+                    if (l.Id == destino?.Id) a.SelectedIndex = a.Items.Count - 1;
+                }
+            });
+            de.SelectedIndex = 0;
+            if (a.SelectedIndex < 0 && a.Items.Count > 0) a.SelectedIndex = 0;
+
+            var btnOk = Ui.Boton("Copiar");
+            btnOk.Enabled = a.Items.Count > 0;
+            var btnCancelar = Ui.Boton("Cancelar");
+            btnCancelar.DialogResult = DialogResult.Cancel;
+            Controls.Add(t);
+            Controls.Add(Ui.BarraBotones(btnOk, btnCancelar));
+            AcceptButton = btnOk;
+            CancelButton = btnCancelar;
+            btnOk.Click += (s, e) =>
+            {
+                var (origen, final) = ((Opcion)de.SelectedItem, (Opcion)a.SelectedItem);
+                if (origen.Id == final.Id) { Ui.Aviso(this, "Elija dos listas distintas."); return; }
+                if (!Ui.Confirmar(this, $"¿Reemplazar todos los precios de \"{final.Texto}\" por los de \"{(origen.Id == null ? "Normal" : origen.Texto)}\"?")) return;
+                if (Ui.Intentar(this, () => PrecioRepo.CopiarLista(origen.Id, final.Id.Value))) DialogResult = DialogResult.OK;
+            };
+        }
     }
 
     internal class ListaPreciosEditForm : Ventana
