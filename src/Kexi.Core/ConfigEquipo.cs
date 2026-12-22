@@ -22,6 +22,9 @@ namespace Kexi.Core
         public string Clave { get; set; } = "";
         public string NombreEquipo { get; set; } = Environment.MachineName;
 
+        /// <summary>Este equipo solo arma preventas: no cobra ni ve la caja.</summary>
+        public bool SoloPreventa { get; set; }
+
         /// <summary>Ancho del papel del comprobante en este equipo: 58 u 80 mm.</summary>
         public int AnchoPapel { get; set; } = 80;
 
@@ -79,6 +82,7 @@ namespace Kexi.Core
             if (valores.TryGetValue("Usuario", out var u)) cfg.Usuario = u;
             if (valores.TryGetValue("Clave", out var c)) cfg.Clave = Descifrar(c);
             if (valores.TryGetValue("NombreEquipo", out var n) && n.Length > 0) cfg.NombreEquipo = n;
+            if (valores.TryGetValue("SoloPreventa", out var sp)) cfg.SoloPreventa = sp == "SI";
             if (valores.TryGetValue("AnchoPapel", out var a) && a == "58") cfg.AnchoPapel = 58;
             if (valores.TryGetValue("Colores", out var co) && co.Length > 0) cfg.Colores = co;
             if (valores.TryGetValue("Tema", out var te)) cfg.TemaOscuro = te == "OSCURO";
@@ -101,6 +105,7 @@ namespace Kexi.Core
             sb.AppendLine($"Usuario={Usuario}");
             sb.AppendLine($"Clave={Cifrar(Clave)}");
             sb.AppendLine($"NombreEquipo={NombreEquipo}");
+            sb.AppendLine($"SoloPreventa={(SoloPreventa ? "SI" : "NO")}");
             sb.AppendLine($"AnchoPapel={AnchoPapel}");
             sb.AppendLine($"Colores={Colores}");
             sb.AppendLine($"Tema={(TemaOscuro ? "OSCURO" : "CLARO")}");

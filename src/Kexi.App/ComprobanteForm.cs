@@ -46,7 +46,7 @@ namespace Kexi.App
             }
         }
 
-        private static Bitmap Imagen(ImagenTicket i)
+        internal static Bitmap Imagen(ImagenTicket i)
         {
             var b = new Bitmap(i.Ancho, i.Alto, PixelFormat.Format24bppRgb);
             var datos = b.LockBits(new Rectangle(0, 0, i.Ancho, i.Alto), ImageLockMode.WriteOnly, PixelFormat.Format24bppRgb);
@@ -84,6 +84,10 @@ namespace Kexi.App
         public static ComprobanteForm DeNota(NotaCredito c, DatosNegocio n, bool recienHecha) => new ComprobanteForm(
             $"Nota de crédito N° {c.Folio:000000}", $"Nota-de-credito-{c.Folio:000000}.pdf", mm => Ticket.DeNotaCredito(c, n, mm),
             recienHecha ? "Devolver: " + Clp.Formatear(c.MontoDevuelto) : null, "Cerrar (Esc)");
+
+        public static ComprobanteForm DePreventa(Preventa p, DatosNegocio n, bool recien) => new ComprobanteForm(
+            $"{TiposPreventa.Nombre(p.Tipo)} N° {p.Numero}", $"{p.Codigo}.pdf", mm => Ticket.DePreventa(p, n, mm),
+            recien ? "Número para la caja: " + p.Codigo : null, recien ? "Continuar (Enter)" : "Cerrar (Esc)");
 
         private ComprobanteForm(string titulo, string archivo, Func<int, Ticket> armar, string aviso, string textoCerrar)
         {

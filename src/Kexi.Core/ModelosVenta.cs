@@ -59,6 +59,12 @@ namespace Kexi.Core
         public string ClienteRut { get; set; }
         public string CajeroNombre { get; set; }
         public string EquipoNombre { get; set; }
+        /// <summary>Preventa, venta en espera o cotización de donde salió, o null.</summary>
+        public int? PreventaId { get; set; }
+        /// <summary>Versión de la preventa que se abrió para cobrar.</summary>
+        public int PreventaVersion { get; set; }
+        /// <summary>Quien armó la preventa; null si no hubo o fue el mismo cajero.</summary>
+        public string VendedorNombre { get; set; }
         /// <summary>Descuento general, además de los descuentos por línea.</summary>
         public long Descuento { get; set; }
         /// <summary>Quién autorizó los descuentos, si el cajero no tiene ese permiso.</summary>

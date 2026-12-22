@@ -23,6 +23,12 @@ namespace Kexi.Data
                 return cn.Query<Cliente>(sql + "ORDER BY NOMBRE", new { filtro, rut }).ToList();
         }
 
+        public static Cliente Obtener(int id)
+        {
+            using (var cn = Db.Abrir())
+                return cn.QueryFirstOrDefault<Cliente>("SELECT ID, RUT, NOMBRE, GIRO, TELEFONO, EMAIL, DIRECCION, COMUNA, LISTA_ID, ACTIVO FROM CLIENTES WHERE ID = @id", new { id });
+        }
+
         public static void Guardar(Cliente c)
         {
             c.Nombre = (c.Nombre ?? "").Trim();

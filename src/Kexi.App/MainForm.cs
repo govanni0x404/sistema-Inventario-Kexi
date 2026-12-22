@@ -84,9 +84,12 @@ namespace Kexi.App
 
             if (u.PuedeVender)
             {
-                opciones.Add(Opcion("Vender", Icono.Carrito, Keys.F2, AbrirVenta));
-                opciones.Add(Opcion("Ventas y devoluciones", Icono.Lista, Keys.F4, () => Abrir(new VentasForm())));
-                opciones.Add(Opcion("Caja", Icono.Caja, Keys.F11, () => Abrir(new CajaForm())));
+                opciones.Add(Opcion(_cfg.SoloPreventa ? "Hacer preventa" : "Vender", Icono.Carrito, Keys.F2, AbrirVenta));
+                if (!_cfg.SoloPreventa)
+                {
+                    opciones.Add(Opcion("Ventas y devoluciones", Icono.Lista, Keys.F4, () => Abrir(new VentasForm())));
+                    opciones.Add(Opcion("Caja", Icono.Caja, Keys.F11, () => Abrir(new CajaForm())));
+                }
                 opciones.Add(Opcion("Clientes", Icono.Persona, Keys.None, () => Abrir(new ClientesForm())));
             }
 
@@ -189,8 +192,9 @@ namespace Kexi.App
             }
             if (Sesion.Usuario.PuedeVender)
             {
-                Agregar("Vender", "Abrir el punto de venta", Icono.Carrito, Keys.F2, AbrirVenta);
-                Agregar("Ventas", "Ver ventas y hacer devoluciones", Icono.Lista, Keys.F4, () => Abrir(new VentasForm()));
+                if (_cfg.SoloPreventa) Agregar("Preventa", "Armar un pedido para la caja", Icono.Carrito, Keys.F2, AbrirVenta);
+                else Agregar("Vender", "Abrir el punto de venta", Icono.Carrito, Keys.F2, AbrirVenta);
+                if (!_cfg.SoloPreventa) Agregar("Ventas", "Ver ventas y hacer devoluciones", Icono.Lista, Keys.F4, () => Abrir(new VentasForm()));
             }
             Agregar("Productos", "Buscar precios y stock", Icono.Producto, Keys.F3, () => Abrir(new ProductosForm()));
             if (Sesion.Usuario.PuedeEditarCatalogo)
@@ -264,6 +268,7 @@ namespace Kexi.App
 
         private void AbrirVenta()
         {
+            if (_cfg.SoloPreventa) { Abrir(new VentaForm(null)); return; }
             var sesion = CajaForm.ObtenerParaVender(this);
             if (sesion != null) Abrir(new VentaForm(sesion));
         }

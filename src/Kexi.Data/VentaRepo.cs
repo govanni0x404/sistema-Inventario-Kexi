@@ -15,17 +15,14 @@ namespace Kexi.Data
         /// </summary>
         public static void Registrar(Venta v, int usuarioId)
         {
-            ValidarLineas(v);
+            ValidarLineas(v.Lineas, v.Descuento);
             Db.EnTransaccion((cn, tx) =>
             {
                 if (CajaRepo.BloquearAbierta(cn, tx, v.SesionCajaId) != usuarioId)
                     throw new ValidacionException("La caja la abrió otro usuario. Debe cerrarse antes de vender con el suyo.");
 
-                // La lista del cliente se aplica sola; elegir otra a mano es como hacer un descuento
-                bool listaAMano = v.ListaId.HasValue && cn.QueryFirstOrDefault<int?>("SELECT LISTA_ID FROM CLIENTES WHERE ID = @ClienteId", new { v.ClienteId }, tx) != v.ListaId;
-                if (v.Descuento > 0 || v.Lineas.Any(l => l.Descuento > 0) || listaAMano)
-                    AuditoriaRepo.Exigir(cn, tx, v.DescuentoAutorizaId ?? usuarioId, Permisos.Descuento, listaAMano ? "Su usuario no tiene permiso para elegir la lista de precios." : "Su usuario no tiene permiso para hacer descuentos.");
-                else v.DescuentoAutorizaId = null;
+                if (v.PreventaId.HasValue) PreventaRepo.Bloquear(cn, tx, v.PreventaId.Value, v.PreventaVersion); // que no se cobre dos veces
+                if (!ExigirDescuento(cn, tx, v.ClienteId, v.ListaId, v.Descuento > 0 || v.Lineas.Any(l => l.Descuento > 0), v.DescuentoAutorizaId, usuarioId)) v.DescuentoAutorizaId = null;
                 bool permitirSinStock = Config(cn, tx, "PERMITIR_VENTA_SIN_STOCK", "NO") == "SI";
                 v.IvaPorcentaje = decimal.Parse(Config(cn, tx, "IVA_PORCENTAJE", "19"), CultureInfo.InvariantCulture);
                 ValidarPagos(v);
@@ -56,8 +53,8 @@ namespace Kexi.Data
                 cn.Execute("UPDATE FOLIOS SET ULTIMO = ULTIMO + 1 WHERE TIPO = 'COMPROBANTE'", transaction: tx);
                 v.Folio = cn.ExecuteScalar<int>("SELECT ULTIMO FROM FOLIOS WHERE TIPO = 'COMPROBANTE'", transaction: tx);
                 v.Id = cn.ExecuteScalar<int>(
-                    "INSERT INTO VENTAS (FOLIO, SESION_CAJA_ID, BODEGA_ID, CLIENTE_ID, LISTA_ID, DESCUENTO, DESCUENTO_AUTORIZA_ID, IVA_PORCENTAJE) VALUES (@Folio, @SesionCajaId, @bodega, @ClienteId, @ListaId, @Descuento, @DescuentoAutorizaId, @IvaPorcentaje) RETURNING ID",
-                    new { v.Folio, v.SesionCajaId, bodega, v.ClienteId, v.ListaId, v.Descuento, v.DescuentoAutorizaId, v.IvaPorcentaje }, tx);
+                    "INSERT INTO VENTAS (FOLIO, SESION_CAJA_ID, BODEGA_ID, PREVENTA_ID, CLIENTE_ID, LISTA_ID, DESCUENTO, DESCUENTO_AUTORIZA_ID, IVA_PORCENTAJE) VALUES (@Folio, @SesionCajaId, @bodega, @PreventaId, @ClienteId, @ListaId, @Descuento, @DescuentoAutorizaId, @IvaPorcentaje) RETURNING ID",
+                    new { v.Folio, v.SesionCajaId, bodega, v.PreventaId, v.ClienteId, v.ListaId, v.Descuento, v.DescuentoAutorizaId, v.IvaPorcentaje }, tx);
                 foreach (var l in v.Lineas)
                     cn.Execute("INSERT INTO VENTA_DETALLE (VENTA_ID, PRODUCTO_ID, DESCRIPCION, CANTIDAD, FACTOR, PRECIO_UNITARIO, DESCUENTO, COSTO_UNITARIO, AFECTO_IVA) " +
                                "VALUES (@venta, @ProductoId, @Descripcion, @Cantidad, @Factor, @PrecioUnitario, @Descuento, @costo, @AfectoIva)",
@@ -66,6 +63,16 @@ namespace Kexi.Data
                     cn.Execute("INSERT INTO VENTA_PAGOS (VENTA_ID, MEDIO_PAGO, MONTO, RECIBIDO) VALUES (@venta, @MedioPago, @Monto, @Recibido)",
                         new { venta = v.Id, p.MedioPago, p.Monto, p.Recibido }, tx);
             });
+        }
+
+        /// <summary>Revisa que quien vende (o quien lo autorizó) pueda hacer descuentos. Devuelve si la venta los necesita.</summary>
+        internal static bool ExigirDescuento(System.Data.IDbConnection cn, System.Data.IDbTransaction tx, int? clienteId, int? listaId, bool hayDescuento, int? autorizaId, int usuarioId)
+        {
+            // La lista del cliente se aplica sola; elegir otra a mano es como hacer un descuento
+            bool listaAMano = listaId.HasValue && cn.QueryFirstOrDefault<int?>("SELECT LISTA_ID FROM CLIENTES WHERE ID = @clienteId", new { clienteId }, tx) != listaId;
+            if (!hayDescuento && !listaAMano) return false;
+            AuditoriaRepo.Exigir(cn, tx, autorizaId ?? usuarioId, Permisos.Descuento, hayDescuento ? "Su usuario no tiene permiso para hacer descuentos." : "Su usuario no tiene permiso para elegir la lista de precios.");
+            return true;
         }
 
         public static Venta Obtener(int id)
@@ -77,7 +84,8 @@ namespace Kexi.Data
         {
             var v = cn.QueryFirstOrDefault<Venta>(
                 "SELECT v.ID, v.FOLIO, v.FECHA, v.SESION_CAJA_ID, v.DESCUENTO, v.IVA_PORCENTAJE, u.NOMBRE AS CAJERO_NOMBRE, e.NOMBRE AS EQUIPO_NOMBRE, " +
-                "v.CLIENTE_ID, c.NOMBRE AS CLIENTE_NOMBRE, c.RUT AS CLIENTE_RUT " +
+                "v.CLIENTE_ID, c.NOMBRE AS CLIENTE_NOMBRE, c.RUT AS CLIENTE_RUT, v.PREVENTA_ID, " +
+                "(SELECT pu.NOMBRE FROM PREVENTAS pv JOIN USUARIOS pu ON pu.ID = pv.USUARIO_ID WHERE pv.ID = v.PREVENTA_ID AND pv.USUARIO_ID <> s.USUARIO_ID) AS VENDEDOR_NOMBRE " +
                 "FROM VENTAS v JOIN SESIONES_CAJA s ON s.ID = v.SESION_CAJA_ID JOIN USUARIOS u ON u.ID = s.USUARIO_ID JOIN EQUIPOS e ON e.ID = s.EQUIPO_ID " +
                 "LEFT JOIN CLIENTES c ON c.ID = v.CLIENTE_ID WHERE v.ID = @id", new { id }, tx);
             if (v == null) return null;
@@ -113,10 +121,10 @@ namespace Kexi.Data
                     new { desde = desde.Date, hasta = hasta.Date.AddDays(1), usuarioId, folio }).ToList();
         }
 
-        private static void ValidarLineas(Venta v)
+        internal static void ValidarLineas(List<LineaVenta> lineas, long descuento)
         {
-            if (v.Lineas.Count == 0) throw new ValidacionException("Agregue al menos un producto.");
-            foreach (var l in v.Lineas)
+            if (lineas.Count == 0) throw new ValidacionException("Agregue al menos un producto.");
+            foreach (var l in lineas)
             {
                 if (l.Cantidad <= 0) throw new ValidacionException($"Ingrese la cantidad de \"{l.Descripcion}\".");
                 if (l.Cantidad > InventarioRepo.CantidadMaxima) throw new ValidacionException($"La cantidad de \"{l.Descripcion}\" es demasiado grande.");
@@ -124,8 +132,8 @@ namespace Kexi.Data
                 if (l.PrecioUnitario <= 0) throw new ValidacionException($"\"{l.Descripcion}\" no tiene precio de venta.");
                 if (l.Descuento < 0 || l.Descuento > l.Bruto) throw new ValidacionException($"El descuento de \"{l.Descripcion}\" no es válido.");
             }
-            if (v.Descuento < 0) throw new ValidacionException("El descuento no puede ser negativo.");
-            if (v.Lineas.Sum(l => l.Total) - v.Descuento <= 0) throw new ValidacionException("El total de la venta debe ser mayor que $0.");
+            if (descuento < 0) throw new ValidacionException("El descuento no puede ser negativo.");
+            if (lineas.Sum(l => l.Total) - descuento <= 0) throw new ValidacionException("El total de la venta debe ser mayor que $0.");
         }
 
         private static void ValidarPagos(Venta v)

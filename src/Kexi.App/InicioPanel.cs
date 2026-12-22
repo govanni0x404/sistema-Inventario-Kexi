@@ -27,7 +27,7 @@ namespace Kexi.App
         }
 
         private readonly string _equipo;
-        private readonly bool _verMontos = Sesion.Usuario.EsAdmin, _verCaja = Sesion.Usuario.PuedeVender;
+        private readonly bool _verMontos = Sesion.Usuario.EsAdmin, _verCaja = Sesion.Usuario.PuedeVender && !(ConfigEquipo.Actual?.SoloPreventa ?? false);
         private readonly Label _lblFecha = new Label { Dock = DockStyle.Top, Height = Estilo.Px(30), Font = Estilo.Subtitulo, ForeColor = Estilo.TextoSuave };
         private readonly Tarjeta _ventas, _cantidad, _caja, _stock;
         private readonly GraficoDias _grafico;

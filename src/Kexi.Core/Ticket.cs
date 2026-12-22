@@ -70,17 +70,11 @@ namespace Kexi.Core
             t.Par("Fecha:", v.Fecha.ToString("dd-MM-yyyy HH:mm", CultureInfo.InvariantCulture));
             t.Par("Cajero:", v.CajeroNombre);
             t.Par("Caja:", v.EquipoNombre);
+            if (v.VendedorNombre != null) t.Par("Vendedor:", v.VendedorNombre);
             t.Cliente(v.ClienteNombre, v.ClienteRut);
             t.Separador();
 
-            foreach (var l in v.Lineas)
-            {
-                t.Izquierda(l.Descripcion);
-                var cant = l.EsPeso ? l.Cantidad.ToString("0.000", Chile) + " kg" : l.Cantidad.ToString("0.###", Chile);
-                t.Par($"  {cant} x {Clp.Formatear(l.PrecioUnitario)}", Clp.Formatear(l.Bruto));
-                if (l.Descuento > 0) t.Par("  Descuento", Clp.Formatear(-l.Descuento));
-            }
-            t.Separador();
+            t.Productos(v.Lineas);
 
             if (tot.Descuento > 0)
             {
@@ -112,6 +106,46 @@ namespace Kexi.Core
                 t.Centro(n.MensajePie);
             }
             return t;
+        }
+
+        /// <summary>Papel que el vendedor le entrega al cliente para que pague en la caja.</summary>
+        public static Ticket DePreventa(Preventa p, DatosNegocio n, int anchoPapelMm)
+        {
+            var t = new Ticket(anchoPapelMm);
+            t.Encabezado(n);
+            t.Centro(p.Tipo == TiposPreventa.Espera ? "VENTA EN ESPERA" : "PREVENTA", negrita: true);
+            t.Centro(p.Codigo, negrita: true, grande: true);
+            t.Centro("Presente este número en la caja");
+            t.Separador();
+            t.Par("Fecha:", p.Fecha.ToString("dd-MM-yyyy HH:mm", CultureInfo.InvariantCulture));
+            t.Par("Vendedor:", p.VendedorNombre);
+            t.Cliente(p.ClienteNombre, p.ClienteRut);
+            if (p.Nota != null) t.Izquierda("Nota: " + p.Nota);
+            t.Separador();
+            t.Productos(p.Lineas);
+            var tot = p.Totales;
+            if (tot.Descuento > 0)
+            {
+                t.Par("Subtotal", Clp.Formatear(tot.Subtotal));
+                t.Par("Descuento", Clp.Formatear(-tot.Descuento));
+            }
+            t.Par("TOTAL", Clp.Formatear(tot.Total), negrita: true, grande: true);
+            t.Separador();
+            t.Centro("Todavía no está pagado");
+            t.Centro("No válido como boleta ni factura");
+            return t;
+        }
+
+        private void Productos(IEnumerable<LineaVenta> lineas)
+        {
+            foreach (var l in lineas)
+            {
+                Izquierda(l.Descripcion);
+                var cant = l.EsPeso ? l.Cantidad.ToString("0.000", Chile) + " kg" : l.Cantidad.ToString("0.###", Chile);
+                Par($"  {cant} x {Clp.Formatear(l.PrecioUnitario)}", Clp.Formatear(l.Bruto));
+                if (l.Descuento > 0) Par("  Descuento", Clp.Formatear(-l.Descuento));
+            }
+            Separador();
         }
 
         public static Ticket DeNotaCredito(NotaCredito c, DatosNegocio n, int anchoPapelMm)

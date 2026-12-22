@@ -54,7 +54,7 @@ namespace Kexi.App
             ("Abrir caja", Icono.Caja), ("Ingreso", Icono.Entrada), ("Retiro", Icono.Salida), ("Importar", Icono.Entrada),
             ("Crear plantilla", Icono.Documento), ("Respaldar", Icono.Guardar), ("Restaurar", Icono.Volver), ("Descuento", Icono.Porcentaje),
             ("Aplicar", Icono.Ok), ("Anular", Icono.Quitar), ("Poner en 0", Icono.Quitar),
-            ("Precios", Icono.Porcentaje), ("Listas e historial", Icono.Reloj),
+            ("GUARDAR", Icono.Guardar), ("Pendientes", Icono.Reloj), ("Abrir", Icono.Ok), ("Precios", Icono.Porcentaje), ("Listas e historial", Icono.Reloj),
             ("Cliente", Icono.Persona), ("Salir", Icono.Salir), ("Probar", Icono.Conectar),
             ("Aceptar", Icono.Ok), ("Confirmar", Icono.Ok), ("Continuar", Icono.Ok), ("Autorizar", Icono.Ok), ("COBRAR", Icono.Ok)
         };

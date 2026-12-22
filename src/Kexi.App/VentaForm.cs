@@ -36,12 +36,19 @@ namespace Kexi.App
         private bool _listaAMano; // la eligió quien vende; si no, es la del cliente
         private readonly Dictionary<LineaVenta, (Producto producto, ProductoCodigo pack)> _origen = new Dictionary<LineaVenta, (Producto, ProductoCodigo)>(); // para recalcular al cambiar de lista
         private readonly BotonKexi _btnLista = BotonLateral("Precios (F7)", 40);
+        private Preventa _preventa; // la que se abrió para seguir o cobrar
+        private readonly BotonKexi _btnPendientes = BotonLateral("Pendientes (F9)", 40);
+        private readonly Timer _timerPendientes = new Timer { Interval = 15_000 };
+        private bool _contando;
         private Usuario _autoriza; // quien permitió los descuentos de esta venta
 
+        private bool SoloPreventa => _sesion == null;
+
+        /// <param name="sesion">Caja abierta; null = este equipo solo arma preventas.</param>
         public VentaForm(SesionCaja sesion)
         {
             _sesion = sesion;
-            Text = $"Punto de venta - {sesion.EquipoNombre} - {sesion.UsuarioNombre}";
+            Text = SoloPreventa ? $"Preventa - {Sesion.Usuario.Nombre}" : $"Punto de venta - {sesion.EquipoNombre} - {sesion.UsuarioNombre}";
             Font = Estilo.Normal;
             WindowState = FormWindowState.Maximized;
             StartPosition = FormStartPosition.CenterParent;
@@ -52,9 +59,10 @@ namespace Kexi.App
 
             // ---- Derecha: total y botones ----
             var derecha = new Panel { Dock = DockStyle.Right, Width = 350, Padding = new Padding(14), BackColor = Estilo.Superficie };
-            var btnCobrar = BotonLateral("COBRAR (F12)", 64);
+            var btnCobrar = BotonLateral(SoloPreventa ? "GUARDAR (F12)" : "COBRAR (F12)", 64);
             btnCobrar.Aspecto = Aspecto.Cobrar;
             btnCobrar.Font = Estilo.Fuente(15f, FontStyle.Bold);
+            var btnGuardar = BotonLateral("Guardar (F8)", 40);
             var btnDescuento = BotonLateral("Descuento (F5)", 40);
             var btnCliente = BotonLateral("Cliente (F6)", 40);
             var btnBuscar = BotonLateral("Buscar (F4)", 40);
@@ -65,7 +73,7 @@ namespace Kexi.App
             total.Controls.Add(_lblTotal);
             total.Controls.Add(new Label { Text = "TOTAL", Dock = DockStyle.Top, Height = 24, ForeColor = Estilo.Actual.LateralSuave, TextAlign = ContentAlignment.MiddleRight });
             // Los botones secundarios van de a dos por fila
-            var secundarios = new[] { btnBuscar, btnQuitar, btnCliente, btnDescuento, _btnLista, btnSalir };
+            var secundarios = new[] { btnBuscar, btnQuitar, btnCliente, btnDescuento, btnGuardar, _btnPendientes, _btnLista, btnSalir };
             var tabla = new TableLayoutPanel { Dock = DockStyle.Top, ColumnCount = 2, RowCount = (secundarios.Length + 1) / 2, Height = (secundarios.Length + 1) / 2 * 46 };
             for (int i = 0; i < 2; i++) tabla.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
             for (int i = 0; i < tabla.RowCount; i++) tabla.RowStyles.Add(new RowStyle(SizeType.Percent, 100f / tabla.RowCount));
@@ -113,7 +121,12 @@ namespace Kexi.App
             Controls.Add(arriba);
             Controls.Add(derecha);
 
-            btnCobrar.Click += (s, e) => Cobrar();
+            btnCobrar.Click += (s, e) => { if (SoloPreventa) Guardar(); else Cobrar(); };
+            btnGuardar.Click += (s, e) => Guardar();
+            _btnPendientes.Click += (s, e) => VerPendientes();
+            _timerPendientes.Tick += (s, e) => ContarPendientes();
+            _timerPendientes.Start();
+            FormClosed += (s, e) => _timerPendientes.Dispose();
             btnDescuento.Click += (s, e) => PedirDescuento();
             _btnLista.Visible = false; // aparece solo si hay listas
             _btnLista.Click += (s, e) => ElegirLista();
@@ -124,9 +137,10 @@ namespace Kexi.App
             _grilla.CellEndEdit += (s, e) => CeldaEditada(e.RowIndex, e.ColumnIndex);
             FormClosing += (s, e) =>
             {
-                if (_grilla.Rows.Count > 0 && !Ui.Confirmar(this, "Hay una venta sin cobrar. ¿Salir y perderla?")) e.Cancel = true;
+                if (_grilla.Rows.Count > 0 && !Ui.Confirmar(this, _preventa != null ? $"{Nombre(_preventa)} sigue pendiente, sin los cambios que le haya hecho ahora. ¿Salir?"
+                    : SoloPreventa ? "Hay una preventa sin guardar. ¿Salir y perderla?" : "Hay una venta sin cobrar. ¿Salir y perderla?")) e.Cancel = true;
             };
-            Load += (s, e) => { Ui.Intentar(this, () => { _bodegaId = BodegaRepo.DeEsteEquipo().Id; _listas = PrecioRepo.Listas(); }); _btnLista.Visible = _listas.Count > 0; CargarBotones(); };
+            Load += (s, e) => { Ui.Intentar(this, () => { _bodegaId = BodegaRepo.DeEsteEquipo().Id; _listas = PrecioRepo.Listas(); }); _btnLista.Visible = _listas.Count > 0; CargarBotones(); ContarPendientes(); };
             Shown += (s, e) => _txtEscanear.Focus();
             Refrescar();
         }
@@ -173,7 +187,9 @@ namespace Kexi.App
         {
             switch (tecla)
             {
-                case Keys.F12: Cobrar(); return true;
+                case Keys.F12: if (SoloPreventa) Guardar(); else Cobrar(); return true;
+                case Keys.F8: Guardar(); return true;
+                case Keys.F9: VerPendientes(); return true;
                 case Keys.F4: BuscarEnLista(_txtEscanear.Text, 1); return true;
                 case Keys.F5: PedirDescuento(); return true;
                 case Keys.F6: ElegirCliente(); return true;
@@ -211,6 +227,7 @@ namespace Kexi.App
             ProductoCodigo c = null;
             if (!Ui.Intentar(this, () => p = ProductoRepo.BuscarPorCodigo(texto, out c, _bodegaId))) return;
             if (p != null) Agregar(p, c, veces, pesoIndicado: m.Success);
+            else if (!m.Success && Regex.Match(texto, @"^[pP]0*(\d{1,9})$") is var numero && numero.Success) AbrirNumero(int.Parse(numero.Groups[1].Value));
             else BuscarEnLista(texto, veces);
         }
 
@@ -447,7 +464,7 @@ namespace Kexi.App
         {
             long subtotal = Lineas.Sum(l => l.Total), desc = DescuentoGeneral(subtotal);
             _lblTotal.Text = Clp.Formatear(subtotal - desc);
-            _lblDetalle.Text = (_cliente != null ? $"Cliente: {_cliente.Nombre}\n" : "") + (_lista != null ? $"Lista: {_lista.Nombre}\n" : "") + $"{_grilla.Rows.Count} producto(s)" +
+            _lblDetalle.Text = (_preventa != null ? Nombre(_preventa) + "\n" : "") + (_cliente != null ? $"Cliente: {_cliente.Nombre}\n" : "") + (_lista != null ? $"Lista: {_lista.Nombre}\n" : "") + $"{_grilla.Rows.Count} producto(s)" +
                 (desc > 0 ? $"\nSubtotal: {Clp.Formatear(subtotal)}\nDescuento{(_descuentoPorcentaje > 0 ? $" {_descuentoPorcentaje:0.##}%" : "")}: {Clp.Formatear(-desc)}" : "");
         }
 
@@ -466,31 +483,132 @@ namespace Kexi.App
             else Avisar("", false);
         }
 
-        // ---------------- Cobrar ----------------
-        private void Cobrar()
+        // ---------------- Preventas, en espera y cotizaciones ----------------
+        private static string Nombre(Preventa p) => $"{TiposPreventa.Nombre(p.Tipo)} N° {p.Numero}";
+
+        /// <summary>Quién respalda los descuentos: quien autorizó ahora, el mismo usuario, o quien ya los autorizó en la preventa.</summary>
+        private int? AutorizaId => _autoriza?.Id ?? (Sesion.Usuario.Puede(Permisos.Descuento) ? null : _preventa?.DescuentoAutorizaId);
+
+        private void Guardar()
+        {
+            if (!Completa()) return;
+            decimal iva = 19;
+            try { iva = decimal.Parse(ConfigNegocio.Obtener("IVA_PORCENTAJE", "19"), System.Globalization.CultureInfo.InvariantCulture); }
+            catch (Exception) { } // solo sirve para mostrar; al guardar se avisa si no hay conexión
+            var lineas = Lineas.ToList();
+            var p = new Preventa
+            {
+                Id = _preventa?.Id ?? 0, Numero = _preventa?.Numero ?? 0, Version = _preventa?.Version ?? 0, Nota = _preventa?.Nota, IvaPorcentaje = iva,
+                Tipo = _preventa?.Tipo ?? (SoloPreventa ? TiposPreventa.Preventa : TiposPreventa.Espera), ValidaHasta = _preventa?.ValidaHasta ?? DateTime.Today,
+                ClienteId = _cliente?.Id, ListaId = _lista?.Id, Lineas = lineas, Descuento = DescuentoGeneral(lineas.Sum(l => l.Total)), DescuentoAutorizaId = AutorizaId
+            };
+            using (var f = new GuardarPreventaForm(p))
+                if (f.ShowDialog(this) != DialogResult.OK) { _txtEscanear.Focus(); return; }
+            Limpiar();
+            CargarBotones();
+            if (p.Tipo == TiposPreventa.Espera) Avisar($"Quedó en espera con el N° {p.Numero}. Para seguirla: Pendientes (F9).", false);
+            else GuardarPreventaForm.Mostrar(this, p.Id, recien: true);
+            ContarPendientes();
+            _txtEscanear.Focus();
+        }
+
+        private void VerPendientes()
         {
             _grilla.EndEdit();
-            if (_grilla.Rows.Count == 0) { Avisar("Primero agregue productos.", true); _txtEscanear.Focus(); return; }
-            var sinCantidad = _grilla.Rows.Cast<DataGridViewRow>().FirstOrDefault(r => ((LineaVenta)r.Tag).Cantidad <= 0);
-            if (sinCantidad != null)
+            using (var f = new PreventasForm())
+                if (f.ShowDialog(this) == DialogResult.OK && PuedeAbrirOtra())
+                {
+                    Preventa p = null;
+                    if (Ui.Intentar(this, () => p = PreventaRepo.Obtener(f.ElegidaId)) && p != null) AbrirPreventa(p);
+                }
+            ContarPendientes();
+            _txtEscanear.Focus();
+        }
+
+        private void AbrirNumero(int numero)
+        {
+            Preventa p = null;
+            if (!Ui.Intentar(this, () => p = PreventaRepo.PorNumero(numero))) return;
+            _txtEscanear.SelectAll();
+            if (p == null) Avisar($"No existe la preventa N° {numero}.", true);
+            else if (!p.Pendiente) Avisar($"{Nombre(p)}: {p.Estado.ToLower()}.", true);
+            else if (PuedeAbrirOtra()) AbrirPreventa(p);
+        }
+
+        private bool PuedeAbrirOtra()
+        {
+            if (_grilla.Rows.Count == 0) return true;
+            if (_preventa != null) return Ui.Confirmar(this, $"¿Dejar {Nombre(_preventa)} y abrir la otra?\n\nSigue pendiente, sin los cambios que le haya hecho ahora.");
+            Avisar("Primero cobre la venta actual o guárdela (F8).", true);
+            return false;
+        }
+
+        /// <summary>Pasa una preventa a la venta. Se respetan sus precios mientras esté vigente; si venció, se usan los de hoy.</summary>
+        private void AbrirPreventa(Preventa p)
+        {
+            var productos = new Dictionary<int, Producto>();
+            Cliente cliente = null;
+            if (!Ui.Intentar(this, () =>
             {
-                _grilla.CurrentCell = sinCantidad.Cells[ColCantidad];
-                _grilla.Focus();
-                Avisar($"Falta la cantidad de \"{((LineaVenta)sinCantidad.Tag).Descripcion}\".", true);
-                return;
+                foreach (var id in p.Lineas.Select(l => l.ProductoId).Distinct()) productos[id] = ProductoRepo.Obtener(id, _bodegaId);
+                PrecioRepo.Cargar(productos.Values, p.ListaId);
+                if (p.ClienteId.HasValue) cliente = ClienteRepo.Obtener(p.ClienteId.Value);
+                _listas = PrecioRepo.Listas();
+            })) return;
+
+            Limpiar();
+            _preventa = p;
+            _cliente = cliente;
+            _lista = _listas.FirstOrDefault(l => l.Id == p.ListaId);
+            _listaAMano = _lista?.Id != cliente?.ListaId;
+            _descuentoMonto = p.Descuento;
+            var fuera = new List<string>();
+            bool cambio = false;
+            foreach (var l in p.Lineas)
+            {
+                var prod = productos[l.ProductoId];
+                if (!prod.Activo) { fuera.Add(l.Descripcion); continue; }
+                var pack = l.Factor == 1 ? null : prod.Codigos?.FirstOrDefault(c => c.Factor == l.Factor) ?? new ProductoCodigo { Factor = l.Factor };
+                if (p.Vencida)
+                {
+                    long hoy = Precios.Calcular(prod, pack, _lista);
+                    if (hoy > 0 && hoy != l.PrecioUnitario) { l.PrecioUnitario = hoy; cambio = true; }
+                    if (l.Descuento > l.Bruto) l.Descuento = 0;
+                }
+                _stock[prod.Id] = prod.Stock;
+                _origen[l] = (prod, pack);
+                var fila = _grilla.Rows[_grilla.Rows.Add()];
+                fila.Tag = l;
+                PintarFila(fila);
             }
-            var lineas = Lineas.ToList();
-            long subtotal = lineas.Sum(l => l.Total);
-            var venta = new Venta { SesionCajaId = _sesion.Id, ClienteId = _cliente?.Id, ListaId = _lista?.Id, Lineas = lineas, Descuento = DescuentoGeneral(subtotal), DescuentoAutorizaId = _autoriza?.Id };
-            if (subtotal - venta.Descuento <= 0) { Avisar("El total debe ser mayor que $0.", true); return; }
+            CargarBotones();
+            Refrescar();
+            var falta = Lineas.GroupBy(l => l.ProductoId).FirstOrDefault(g => g.Sum(l => l.UnidadesStock) > _stock[g.Key]);
+            if (fuera.Count > 0) Avisar("Se quitó, porque ya no se vende: " + string.Join(", ", fuera), true);
+            else if (falta != null) AvisarStock(falta.First());
+            else if (cambio) Avisar($"{Nombre(p)} venció el {p.ValidaHasta:dd-MM-yyyy}: se usan los precios de hoy.", true);
+            else Avisar(p.Nota == null ? "" : "Nota: " + p.Nota, false);
+        }
 
-            using (var f = new CobroForm(venta))
-                if (f.ShowDialog(this) != DialogResult.OK) { _txtEscanear.Focus(); return; }
+        /// <summary>Cuántas esperan en la caja, en segundo plano: así aparecen solas las de otros equipos.</summary>
+        private async void ContarPendientes()
+        {
+            if (_contando) return;
+            _contando = true;
+            int n = -1;
+            try { n = await System.Threading.Tasks.Task.Run(() => PreventaRepo.ContarPendientes()); }
+            catch (Exception) { } // sin conexión: se avisa al vender
+            _contando = false;
+            if (n < 0 || IsDisposed) return;
+            _btnPendientes.Text = n == 0 ? "Pendientes (F9)" : $"Pendientes: {n} (F9)";
+        }
 
-            // La venta ya quedó guardada: limpiar antes de mostrar el comprobante
+        private void Limpiar()
+        {
             _grilla.Rows.Clear();
             _stock.Clear();
             _origen.Clear();
+            _preventa = null;
             _cliente = null;
             _lista = null;
             _listaAMano = false;
@@ -499,6 +617,38 @@ namespace Kexi.App
             _descuentoPorcentaje = 0;
             Avisar("", false);
             Refrescar();
+        }
+
+        // ---------------- Cobrar ----------------
+        /// <summary>Que haya productos y todos tengan cantidad.</summary>
+        private bool Completa()
+        {
+            _grilla.EndEdit();
+            if (_grilla.Rows.Count == 0) { Avisar("Primero agregue productos.", true); _txtEscanear.Focus(); return false; }
+            var sinCantidad = _grilla.Rows.Cast<DataGridViewRow>().FirstOrDefault(r => ((LineaVenta)r.Tag).Cantidad <= 0);
+            if (sinCantidad != null)
+            {
+                _grilla.CurrentCell = sinCantidad.Cells[ColCantidad];
+                _grilla.Focus();
+                Avisar($"Falta la cantidad de \"{((LineaVenta)sinCantidad.Tag).Descripcion}\".", true);
+                return false;
+            }
+            return true;
+        }
+
+        private void Cobrar()
+        {
+            if (!Completa()) return;
+            var lineas = Lineas.ToList();
+            long subtotal = lineas.Sum(l => l.Total);
+            var venta = new Venta { SesionCajaId = _sesion.Id, ClienteId = _cliente?.Id, ListaId = _lista?.Id, Lineas = lineas, Descuento = DescuentoGeneral(subtotal), DescuentoAutorizaId = AutorizaId, PreventaId = _preventa?.Id, PreventaVersion = _preventa?.Version ?? 0 };
+            if (subtotal - venta.Descuento <= 0) { Avisar("El total debe ser mayor que $0.", true); return; }
+
+            using (var f = new CobroForm(venta))
+                if (f.ShowDialog(this) != DialogResult.OK) { _txtEscanear.Focus(); return; }
+
+            // La venta ya quedó guardada: limpiar antes de mostrar el comprobante
+            Limpiar();
 
             Venta completa = null;
             DatosNegocio negocio = null;
@@ -507,6 +657,7 @@ namespace Kexi.App
             else // se cortó la red después de guardar: que nadie la cobre de nuevo ni se quede sin saber el vuelto
                 Ui.Info(this, $"La venta N° {venta.Folio:000000} SÍ quedó guardada.\n\nVuelto: {Clp.Formatear(venta.Vuelto)}\n\nEl comprobante lo puede ver después en Ventas y devoluciones (F4).");
             CargarBotones();
+            ContarPendientes();
             _txtEscanear.Focus();
         }
     }

@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.IO.Compression;
+using System.Linq;
 using System.Text;
 
 namespace Kexi.Core
@@ -36,7 +37,7 @@ namespace Kexi.Core
                 float tam = l.Grande ? cuerpo * 2 : cuerpo;
                 y -= (l.Grande ? 2 : 1) * Ticket.MmPorLinea * PtPorMm;
                 if (l.Texto.Length == 0) continue;
-                var texto = l.Texto.Replace("\\", "\\\\").Replace("(", "\\(").Replace(")", "\\)");
+                var texto = Escapar(l.Texto);
                 c.Append($"/{(l.Negrita ? "F2" : "F1")} {N(tam)} Tf 1 0 0 1 {N(t.MargenMm * PtPorMm)} {N(y + tam * 0.25f)} Tm ({texto}) Tj\n");
             }
             c.Append("ET");
@@ -52,13 +53,59 @@ namespace Kexi.Core
                 latin.GetBytes("<< /Type /Font /Subtype /Type1 /BaseFont /Courier-Bold /Encoding /WinAnsiEncoding >>"),
                 Unir(latin.GetBytes($"<< /Length {contenido.Length} >>\nstream\n"), contenido, latin.GetBytes("\nendstream"))
             };
-            if (t.Logo != null)
-            {
-                var imagen = Comprimir(t.Logo.Gris);
-                objetos.Add(Unir(latin.GetBytes($"<< /Type /XObject /Subtype /Image /Width {t.Logo.Ancho} /Height {t.Logo.Alto} /ColorSpace /DeviceGray " +
-                    $"/BitsPerComponent 8 /Filter /FlateDecode /Length {imagen.Length} >>\nstream\n"), imagen, latin.GetBytes("\nendstream")));
-            }
+            if (t.Logo != null) objetos.Add(Imagen(t.Logo));
 
+            return Archivo(objetos);
+        }
+
+        /// <summary>PDF de una hoja carta, con una o más páginas.</summary>
+        public static byte[] Crear(Hoja h)
+        {
+            var latin = Encoding.GetEncoding(1252);
+            var imagenes = h.Paginas.SelectMany(p => p).Where(t => t.Imagen != null).Select(t => t.Imagen).Distinct().ToList();
+            int paginas = h.Paginas.Count, primeraImagen = 5 + paginas * 2;
+            var recursos = "/Resources << /Font << /F1 3 0 R /F2 4 0 R >>" + (imagenes.Count == 0 ? "" : " /XObject << " + string.Join(" ", imagenes.Select((_, i) => $"/I{i} {primeraImagen + i} 0 R")) + " >>") + " >>";
+            var objetos = new List<byte[]>
+            {
+                latin.GetBytes("<< /Type /Catalog /Pages 2 0 R >>"),
+                latin.GetBytes($"<< /Type /Pages /Kids [{string.Join(" ", Enumerable.Range(0, paginas).Select(i => $"{5 + i * 2} 0 R"))}] /Count {paginas} >>"),
+                latin.GetBytes("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>"),
+                latin.GetBytes("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>")
+            };
+            for (int i = 0; i < paginas; i++)
+            {
+                var c = new StringBuilder();
+                foreach (var t in h.Paginas[i])
+                {
+                    string x = N(t.X * PtPorMm), gris = N(t.Gris / 255f) + " g ";
+                    if (t.Texto != null)
+                        c.Append($"BT {gris}/{(t.Negrita ? "F2" : "F1")} {N(t.Puntos)} Tf {x} {N((Hoja.AltoMm - t.Y) * PtPorMm)} Td ({Escapar(t.Texto)}) Tj ET\n");
+                    else
+                    {
+                        string y = N((Hoja.AltoMm - t.Y - t.Alto) * PtPorMm), ancho = N(t.Ancho * PtPorMm), alto = N(t.Alto * PtPorMm);
+                        c.Append(t.Imagen != null ? $"q {ancho} 0 0 {alto} {x} {y} cm /I{imagenes.IndexOf(t.Imagen)} Do Q\n" : $"{gris}{x} {y} {ancho} {alto} re f\n");
+                    }
+                }
+                var contenido = latin.GetBytes(c.ToString());
+                objetos.Add(latin.GetBytes($"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {N(Hoja.AnchoMm * PtPorMm)} {N(Hoja.AltoMm * PtPorMm)}] {recursos} /Contents {6 + i * 2} 0 R >>"));
+                objetos.Add(Unir(latin.GetBytes($"<< /Length {contenido.Length} >>\nstream\n"), contenido, latin.GetBytes("\nendstream")));
+            }
+            objetos.AddRange(imagenes.Select(Imagen));
+            return Archivo(objetos);
+        }
+
+        private static byte[] Imagen(ImagenTicket i)
+        {
+            var datos = Comprimir(i.Gris);
+            return Unir(Encoding.ASCII.GetBytes($"<< /Type /XObject /Subtype /Image /Width {i.Ancho} /Height {i.Alto} /ColorSpace /DeviceGray " +
+                $"/BitsPerComponent 8 /Filter /FlateDecode /Length {datos.Length} >>\nstream\n"), datos, Encoding.ASCII.GetBytes("\nendstream"));
+        }
+
+        private static string Escapar(string t) => t.Replace("\\", "\\\\").Replace("(", "\\(").Replace(")", "\\)");
+
+        private static byte[] Archivo(List<byte[]> objetos)
+        {
+            var latin = Encoding.GetEncoding(1252);
             using (var ms = new MemoryStream())
             {
                 void Escribir(byte[] b) => ms.Write(b, 0, b.Length);

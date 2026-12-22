@@ -17,6 +17,7 @@ namespace Kexi.App
         private readonly TextBox _txtUsuario = new TextBox();
         private readonly TextBox _txtClave = new TextBox { UseSystemPasswordChar = true };
         private readonly TextBox _txtEquipo = new TextBox();
+        private readonly CheckBox _chkPreventa = new CheckBox { Text = "En este equipo solo se hacen preventas (no cobra ni ve la caja)", AutoSize = true };
         private readonly Label _lblEstado = new Label { AutoSize = false, Height = 40 };
 
         private readonly ConfigEquipo _original;
@@ -29,14 +30,14 @@ namespace Kexi.App
             FormBorderStyle = FormBorderStyle.FixedDialog;
             MaximizeBox = MinimizeBox = false;
             StartPosition = FormStartPosition.CenterScreen;
-            ClientSize = new Size(520, 450);
+            ClientSize = new Size(520, 485);
             BackColor = Estilo.Fondo;
 
             var tabla = new TableLayoutPanel
             {
-                Dock = DockStyle.Fill, Padding = new Padding(16), ColumnCount = 2, RowCount = 11
+                Dock = DockStyle.Fill, Padding = new Padding(16), ColumnCount = 2, RowCount = 12
             };
-            tabla.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 150));
+            tabla.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 160));
             tabla.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
 
             var titulo = new Label { Text = "¿Qué rol cumple este equipo?", Font = Estilo.Negrita, AutoSize = true };
@@ -51,7 +52,8 @@ namespace Kexi.App
             Fila(tabla, 7, "Clave BD:", _txtClave);
             Fila(tabla, 8, "Nombre equipo:", _txtEquipo);
 
-            tabla.Controls.Add(_lblEstado, 0, 9); tabla.SetColumnSpan(_lblEstado, 2);
+            tabla.Controls.Add(_chkPreventa, 0, 9); tabla.SetColumnSpan(_chkPreventa, 2);
+            tabla.Controls.Add(_lblEstado, 0, 10); tabla.SetColumnSpan(_lblEstado, 2);
             _lblEstado.Dock = DockStyle.Fill;
 
             var botones = new FlowLayoutPanel { FlowDirection = FlowDirection.RightToLeft, Dock = DockStyle.Fill, AutoSize = true };
@@ -61,7 +63,7 @@ namespace Kexi.App
             btnCancelar.DialogResult = DialogResult.Cancel;
             btnGuardar.Aspecto = Aspecto.Principal;
             botones.Controls.AddRange(new Control[] { btnGuardar, btnCancelar, btnProbar });
-            tabla.Controls.Add(botones, 0, 10); tabla.SetColumnSpan(botones, 2);
+            tabla.Controls.Add(botones, 0, 11); tabla.SetColumnSpan(botones, 2);
 
             Controls.Add(tabla);
             AcceptButton = btnGuardar;
@@ -76,6 +78,7 @@ namespace Kexi.App
             _txtUsuario.Text = cfg.Usuario;
             _txtClave.Text = cfg.Clave;
             _txtEquipo.Text = cfg.NombreEquipo;
+            _chkPreventa.Checked = cfg.SoloPreventa;
 
             _rbCaja.CheckedChanged += (s, e) => { if (_rbCaja.Checked && _txtServidor.Text.Trim().Length == 0) _txtServidor.Text = "localhost"; };
             btnProbar.Click += (s, e) => Probar();
@@ -101,6 +104,7 @@ namespace Kexi.App
             RutaBd = _txtRuta.Text.Trim(),
             Usuario = _txtUsuario.Text.Trim(),
             Clave = _txtClave.Text,
+            SoloPreventa = _chkPreventa.Checked,
             AnchoPapel = _original.AnchoPapel,
             Colores = _original.Colores,
             TemaOscuro = _original.TemaOscuro,
