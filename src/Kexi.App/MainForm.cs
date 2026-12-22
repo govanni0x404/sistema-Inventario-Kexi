@@ -73,6 +73,12 @@ namespace Kexi.App
             productos.DropDownItems.Add(Item("Productos", Keys.F3, () => Abrir(new ProductosForm())));
             productos.DropDownItems.Add(Item("Categorías", Keys.None, () => Abrir(new CategoriasForm())));
             productos.DropDownItems.Add(Item("Proveedores", Keys.None, () => Abrir(new ProveedoresForm())));
+            if (u.PuedeEditarCatalogo)
+            {
+                productos.DropDownItems.Add(new ToolStripSeparator());
+                productos.DropDownItems.Add(Item("Importar desde Excel...", Keys.None, () => Abrir(new ImportarForm(_cfg))));
+                productos.DropDownItems.Add(Item("Exportar a Excel...", Keys.None, () => ImportarForm.Exportar(this)));
+            }
             menu.Items.Add(productos);
 
             if (u.PuedeEditarCatalogo)
@@ -213,7 +219,7 @@ namespace Kexi.App
         {
             try
             {
-                int n = ProductoRepo.ListarStockBajo().Count;
+                int n = ProductoRepo.ContarStockBajo();
                 _lblStockBajo.Text = n == 0 ? "" : $"Atención: {n} producto(s) con stock bajo (clic para ver)";
                 _lblStockBajo.Visible = n > 0;
             }

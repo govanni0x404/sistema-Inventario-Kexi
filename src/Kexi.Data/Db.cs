@@ -255,7 +255,7 @@ namespace Kexi.Data
                     tx.Commit();
                     return false;
                 }
-                catch (FbException ex) when (ex.ErrorCode == IscUnica || ex.Errors.Cast<FbError>().Any(e => e.Number == IscUnica))
+                catch (FbException ex) when (EsRepetido(ex))
                 {
                     Soltar(tx);
                     tx = null;
@@ -300,6 +300,10 @@ namespace Kexi.Data
             }
             catch (FbException) { }
         }
+
+        /// <summary>true si el dato ya existe (código de barras, nombre o clave únicos).</summary>
+        internal static bool EsRepetido(FbException ex) =>
+            ex.ErrorCode == IscUnica || ex.Errors.Cast<FbError>().Any(e => e.Number == IscUnica);
 
         // 335544336 = deadlock, 335544345 = lock_conflict, 335544510 = lock_timeout
         private static bool EsChoque(FbException ex) =>

@@ -92,8 +92,9 @@ namespace Kexi.Core
             var s = new StringBuilder("<worksheet xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\">");
             // Los títulos quedan fijos al bajar
             s.Append($"<sheetViews><sheetView workbookViewId=\"0\"><pane ySplit=\"{filaEncabezado}\" topLeftCell=\"A{filaEncabezado + 1}\" activePane=\"bottomLeft\" state=\"frozen\"/></sheetView></sheetViews><cols>");
+            // Las columnas de texto lo son hasta el final: así Excel no cambia los códigos de barras que se escriban
             for (int i = 0; i < r.Columnas.Count; i++)
-                s.Append($"<col min=\"{i + 1}\" max=\"{i + 1}\" width=\"{r.Columnas[i].Ancho + 3}\" customWidth=\"1\"/>");
+                s.Append($"<col min=\"{i + 1}\" max=\"{i + 1}\" width=\"{r.Columnas[i].Ancho + 3}\"{(r.Columnas[i].Tipo == TipoColumna.Texto ? " style=\"1\"" : "")} customWidth=\"1\"/>");
             s.Append("</cols><sheetData>");
 
             int fila = 1;

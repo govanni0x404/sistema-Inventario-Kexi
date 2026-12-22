@@ -17,8 +17,8 @@ namespace Kexi.Data
             var rut = filtro.All(c => char.IsDigit(c) || ".-kK ".IndexOf(c) >= 0) ? Rut.Limpiar(filtro) : "";
             if (filtro.Length > 0)
                 sql += rut.Length > 0 && rut.Length <= 9
-                    ? "AND (NOMBRE CONTAINING @filtro OR REPLACE(REPLACE(RUT, '.', ''), '-', '') STARTING WITH @rut) "
-                    : "AND NOMBRE CONTAINING @filtro ";
+                    ? "AND (NOMBRE COLLATE UNICODE_CI_AI CONTAINING @filtro OR REPLACE(REPLACE(RUT, '.', ''), '-', '') STARTING WITH @rut) "
+                    : "AND NOMBRE COLLATE UNICODE_CI_AI CONTAINING @filtro ";
             using (var cn = Db.Abrir())
                 return cn.Query<Cliente>(sql + "ORDER BY NOMBRE", new { filtro, rut }).ToList();
         }

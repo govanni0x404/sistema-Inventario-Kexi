@@ -49,7 +49,7 @@ namespace Kexi.Data
             {
                 filtro = filtro.Trim();
                 if (filtro.Length > 150) filtro = filtro.Substring(0, 150);
-                sql += filtro.Length <= 12 ? "AND (NOMBRE CONTAINING @f OR RUT CONTAINING @f) " : "AND NOMBRE CONTAINING @f ";
+                sql += filtro.Length <= 12 ? "AND (NOMBRE COLLATE UNICODE_CI_AI CONTAINING @f OR RUT CONTAINING @f) " : "AND NOMBRE COLLATE UNICODE_CI_AI CONTAINING @f ";
             }
             using (var cn = Db.Abrir())
                 return cn.Query<Proveedor>(sql + "ORDER BY NOMBRE", new { f = filtro }).ToList();

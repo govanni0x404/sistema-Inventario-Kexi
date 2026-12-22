@@ -16,10 +16,10 @@ namespace Kexi.Data
 {
     public static class TipoRespaldo
     {
-        public const string Manual = "manual", Automatico = "automatico", AntesDeRestaurar = "antes-de-restaurar";
+        public const string Manual = "manual", Automatico = "automatico", AntesDeRestaurar = "antes-de-restaurar", AntesDeImportar = "antes-de-importar";
 
         public static string Nombre(string tipo) =>
-            tipo == Automatico ? "Automático" : tipo == AntesDeRestaurar ? "Antes de restaurar" : "Manual";
+            tipo == Automatico ? "Automático" : tipo == AntesDeRestaurar ? "Antes de restaurar" : tipo == AntesDeImportar ? "Antes de importar" : "Manual";
     }
 
     public class ArchivoRespaldo
@@ -57,7 +57,7 @@ namespace Kexi.Data
     {
         public const int AutomaticosQueSeGuardan = 30;
         private const string ArchivoFbk = "kexi.fbk", ArchivoDatos = "datos.txt", FormatoFecha = "yyyy-MM-dd HH.mm.ss";
-        private static readonly Regex Nombre = new Regex(@"^Kexi (\d{4}-\d\d-\d\d \d\d\.\d\d\.\d\d) (manual|automatico|antes-de-restaurar)\.zip$", RegexOptions.IgnoreCase);
+        private static readonly Regex Nombre = new Regex(@"^Kexi (\d{4}-\d\d-\d\d \d\d\.\d\d\.\d\d) (manual|automatico|antes-de-restaurar|antes-de-importar)\.zip$", RegexOptions.IgnoreCase);
         private static readonly object Turno = new object(); // un respaldo o restauración a la vez
 
         // ---------------------------------------------------------------- Respaldar
@@ -161,9 +161,16 @@ namespace Kexi.Data
             return r.OrderByDescending(x => x.Fecha).ToList();
         }
 
-        private static void BorrarAntiguos(string carpeta)
+        /// <summary>Respaldo previo a una importación, para poder volver atrás. Se conservan los últimos 5.</summary>
+        public static void CrearAntesDeImportar(string carpeta)
         {
-            foreach (var viejo in Listar(carpeta).Where(r => r.Tipo == TipoRespaldo.Automatico).Skip(AutomaticosQueSeGuardan))
+            Crear(carpeta, TipoRespaldo.AntesDeImportar);
+            BorrarAntiguos(carpeta, TipoRespaldo.AntesDeImportar, 5);
+        }
+
+        private static void BorrarAntiguos(string carpeta, string tipo = TipoRespaldo.Automatico, int conservar = AutomaticosQueSeGuardan)
+        {
+            foreach (var viejo in Listar(carpeta).Where(r => r.Tipo == tipo).Skip(conservar))
                 try { File.Delete(viejo.Ruta); } catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException) { }
         }
 

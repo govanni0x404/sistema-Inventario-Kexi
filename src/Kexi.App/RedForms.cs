@@ -63,6 +63,10 @@ namespace Kexi.App
 
         public static bool? Esperar(Func<bool?> comprobar)
         {
+            // La importación guarda en segundo plano: la ventana debe abrirse desde el hilo de la pantalla
+            var principal = Application.OpenForms.Count > 0 ? Application.OpenForms[0] : null;
+            if (principal != null && principal.InvokeRequired)
+                return (bool?)principal.Invoke(new Func<bool?>(() => Esperar(comprobar)));
             using (var f = new ComprobandoForm(comprobar))
             {
                 f.ShowDialog(ActiveForm);
