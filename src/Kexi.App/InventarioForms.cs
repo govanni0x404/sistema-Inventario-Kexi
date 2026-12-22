@@ -535,6 +535,7 @@ namespace Kexi.App
                 if (derecha) c.DefaultCellStyle.Alignment = DataGridViewContentAlignment.MiddleRight;
                 _grilla.Columns.Add(c);
             }
+            _grilla.ColumnHeadersHeight = Estilo.Px(44); // caben títulos de dos líneas
             _grilla.Columns[3].DefaultCellStyle.ForeColor = Estilo.Ok;
             _grilla.Columns[4].DefaultCellStyle.ForeColor = Estilo.Error;
             _grilla.Columns[5].DefaultCellStyle.Font = Estilo.Negrita;

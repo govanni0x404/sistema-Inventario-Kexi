@@ -33,20 +33,38 @@ namespace Kexi.App
         /// Las listas se estiran; las de tamaño fijo quedan como una página centrada, con su título arriba.</summary>
         public Ventana PantallaCompleta()
         {
-            if (FormBorderStyle == FormBorderStyle.FixedDialog)
+            if (Paginar())
             {
-                const int altoTitulo = 50;
-                _pagina = new Size(Math.Max(AnchoPagina, ClientSize.Width), ClientSize.Height + altoTitulo);
-                Controls.Add(new Label
-                {
-                    Text = Text, Font = Estilo.Titulo, ForeColor = Estilo.Acento, UseMnemonic = false, AutoSize = false,
-                    Dock = DockStyle.Top, Height = altoTitulo, Padding = new Padding(14, 0, 0, 0), TextAlign = ContentAlignment.MiddleLeft
-                });
                 FormBorderStyle = FormBorderStyle.Sizable;
                 MaximizeBox = true; // sin este botón, Windows taparía también la barra de tareas
             }
             WindowState = FormWindowState.Maximized;
             return this;
+        }
+
+        /// <summary>La muestra dentro de un panel de otra ventana, ocupándolo entero.</summary>
+        public void Incrustar(Panel destino)
+        {
+            Paginar();
+            TopLevel = false;
+            FormBorderStyle = FormBorderStyle.None;
+            MinimumSize = Size.Empty;
+            Dock = DockStyle.Fill;
+            destino.Controls.Add(this);
+        }
+
+        /// <summary>Las de tamaño fijo pasan a ser una página centrada con su título.</summary>
+        private bool Paginar()
+        {
+            if (FormBorderStyle != FormBorderStyle.FixedDialog) return false;
+            const int altoTitulo = 50;
+            _pagina = new Size(Math.Max(AnchoPagina, ClientSize.Width), ClientSize.Height + altoTitulo);
+            Controls.Add(new Label
+            {
+                Text = Text, Font = Estilo.Titulo, ForeColor = Estilo.Acento, UseMnemonic = false, AutoSize = false,
+                Dock = DockStyle.Top, Height = altoTitulo, Padding = new Padding(14, 0, 0, 0), TextAlign = ContentAlignment.MiddleLeft
+            });
+            return true;
         }
 
         protected override void OnResize(EventArgs e)
@@ -65,7 +83,7 @@ namespace Kexi.App
 
         protected override void OnLoad(EventArgs e)
         {
-            if (Estilo.Oscuro) Ui.Oscurecer(this);
+            if (Estilo.Oscuro && TopLevel) Ui.Oscurecer(this); // dentro de otra ventana, ya lo hizo ella
             float f = Estilo.Px(100) / 100f;
             if (f > 1) Escalar(f);
             base.OnLoad(e);

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+using System.Linq;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 using Kexi.Core;
@@ -42,7 +43,7 @@ namespace Kexi.App
             KeyPreview = true;
 
             _inicio = new InicioPanel(_cfg.NombreEquipo, () => Abrir(new CajaForm()), () => Abrir(new ProductosForm(soloStockBajo: true)),
-                () => Abrir(new ReportesForm(TipoReporte.VentasPorDia)), Accesos());
+                () => Abrir(new ConsultasForm(Consulta.Ventas)), Accesos());
             Controls.Add(_inicio);
             Controls.Add(CrearMenu());
             Controls.Add(CrearBarraEstado());
@@ -142,38 +143,10 @@ namespace Kexi.App
             if (u.EsAdmin && _cfg.Modo == ModoEquipo.Caja) inventario.Add(Item("Poner inventario en 0...", Keys.None, () => Abrir(new InventarioCeroForm(_cfg.CarpetaRespaldos)))); // solo ahí se guarda el respaldo
             if (inventario.Count > 0) opciones.Add(Grupo("Inventario", Icono.Producto, inventario));
 
-            // 5. Consultas: estados y reportes, solo para mirar
-            var consultas = new List<ToolStripItem>();
-            if (caja || u.PuedeVender) consultas.Add(Titulo("Caja y ventas"));
-            if (caja)
-            {
-                consultas.Add(Item("Estado de la caja", Keys.None, () => Abrir(new CajaForm(soloVer: true))));
-                consultas.Add(Item("Historial de cajas", Keys.None, () => Abrir(new CajaHistorialForm())));
-                consultas.Add(Item("Ventas y devoluciones", Keys.F4, () => Abrir(new VentasForm())));
-            }
-            if (u.PuedeVender) consultas.Add(Item("Cuentas por cobrar (ventas a crédito)", Keys.None, () => Abrir(new CuentasForm())));
-            if (u.PuedeEditarCatalogo)
-            {
-                consultas.Add(Titulo("Inventario"));
-                consultas.Add(Item("Historial de un producto", Keys.F7, () => Abrir(new KardexForm(null))));
-                consultas.Add(Item("Productos con stock bajo", Keys.None, () => Abrir(new ProductosForm(soloStockBajo: true))));
-                consultas.Add(Item("Lo que falta comprar", Keys.None, () => Abrir(new FaltantesForm())));
-                consultas.Add(Item("Productos por vencer", Keys.None, () => Abrir(new VencimientosForm())));
-            }
-            if (u.Puede(Permisos.Reportes)) // muestran costos y ganancias
-            {
-                consultas.Add(Titulo("Reportes"));
-                consultas.Add(Item("Ventas por día", Keys.F5, () => Abrir(new ReportesForm(TipoReporte.VentasPorDia))));
-                consultas.Add(Item("Ventas por cajero, vendedor, hora...", Keys.None, () => Abrir(new ReportesForm(TipoReporte.VentasPor))));
-                consultas.Add(Item("Medios de pago", Keys.None, () => Abrir(new ReportesForm(TipoReporte.MediosDePago))));
-                consultas.Add(Item("Productos más vendidos", Keys.None, () => Abrir(new ReportesForm(TipoReporte.ProductosMasVendidos))));
-                consultas.Add(Item("Valor del inventario", Keys.None, () => Abrir(new ReportesForm(TipoReporte.ValorInventario))));
-                consultas.Add(Item("Crédito de clientes", Keys.None, () => Abrir(new ReportesForm(TipoReporte.Creditos))));
-                consultas.Add(Item("Mermas y pérdidas", Keys.None, () => Abrir(new ReportesForm(TipoReporte.Mermas))));
-                consultas.Add(Item("Cortesías (regalos)", Keys.None, () => Abrir(new ReportesForm(TipoReporte.Cortesias))));
-                if (u.EsAdmin) consultas.Add(Item("Auditoría: quién hizo qué", Keys.None, () => Abrir(new ReportesForm(TipoReporte.Auditoria))));
-            }
-            if (consultas.Count > 0) opciones.Add(Grupo("Consultas", Icono.Grafico, consultas));
+            // 5. Consultas: todo lo que es solo para mirar, en una sola vista
+            if (ConsultasForm.HayAlguna) opciones.Add(Opcion("Consultas", Icono.Grafico, Keys.None, () => Abrir(new ConsultasForm())));
+            foreach (var (tecla, cual) in new[] { (Keys.F4, Consulta.Documentos), (Keys.F5, Consulta.Ventas), (Keys.F7, Consulta.HistorialProducto) })
+                if (ConsultasForm.Disponibles().Any(x => x.cual == cual)) _atajos[tecla] = () => Abrir(new ConsultasForm(cual));
 
             // 6. Herramientas: solo control
             var herramientas = new List<ToolStripItem>();
@@ -221,7 +194,7 @@ namespace Kexi.App
             {
                 if (_cfg.SoloPreventa) Agregar("Preventa", "Armar un pedido para la caja", Icono.Carrito, Keys.F2, AbrirVenta);
                 else Agregar("Vender", "Abrir el punto de venta", Icono.Carrito, Keys.F2, AbrirVenta);
-                if (!_cfg.SoloPreventa) Agregar("Ventas", "Ver ventas y hacer devoluciones", Icono.Lista, Keys.F4, () => Abrir(new VentasForm()));
+                if (!_cfg.SoloPreventa) Agregar("Ventas", "Ver ventas y hacer devoluciones", Icono.Lista, Keys.F4, () => Abrir(new ConsultasForm(Consulta.Documentos)));
             }
             Agregar("Productos", "Buscar precios y stock", Icono.Producto, Keys.F3, () => Abrir(new ProductosForm()));
             if (Sesion.Usuario.PuedeEditarCatalogo)
