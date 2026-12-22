@@ -126,6 +126,7 @@ namespace Kexi.App
         private readonly NumericUpDown _numPrecio = Ui.Pesos();
         private readonly CheckBox _chkIva = new CheckBox { Text = "Afecto a IVA", AutoSize = true };
         private readonly CheckBox _chkBoton = new CheckBox { Text = "Mostrar como botón en el punto de venta", AutoSize = true, Margin = new Padding(24, 3, 3, 3) };
+        private readonly CheckBox _chkVence = new CheckBox { Text = "Tiene vencimiento (la fecha se anota al recibirlo)", AutoSize = true, Margin = new Padding(20, 4, 3, 3) };
         private readonly NumericUpDown _numMinimo = Ui.Cantidad(0);
         private readonly Label _lblCalculo = new Label { AutoSize = true, ForeColor = Estilo.TextoSuave };
         private readonly Label _lblStock = new Label { AutoSize = true, ForeColor = Estilo.TextoSuave };
@@ -154,7 +155,11 @@ namespace Kexi.App
             opciones.Controls.AddRange(new Control[] { _chkIva, _chkBoton });
             Ui.Campo(t, "", opciones);
             Ui.Completo(t, _lblCalculo).Margin = new Padding(160, 0, 3, 6);
-            Ui.Campo(t, "Stock mínimo:", _numMinimo);
+            var minimo = new FlowLayoutPanel { AutoSize = true, WrapContents = false };
+            _numMinimo.Width = 130;
+            _numMinimo.Margin = new Padding(0, 2, 3, 3);
+            minimo.Controls.AddRange(new Control[] { _numMinimo, _chkVence });
+            Ui.Campo(t, "Stock mínimo:", minimo);
             Ui.Completo(t, _lblStock).Margin = new Padding(160, 0, 3, 6);
 
             // ---- Códigos de barra ----
@@ -244,6 +249,7 @@ namespace Kexi.App
             _numPrecio.Value = Math.Min(_p.PrecioVenta, (long)_numPrecio.Maximum);
             _chkIva.Checked = _p.AfectoIva;
             _chkBoton.Checked = _p.BotonVenta;
+            _chkVence.Checked = _p.ControlaVencimiento;
             _numMinimo.Value = Math.Min(_p.StockMinimo, _numMinimo.Maximum);
             _lblStock.Text = _p.Id == 0
                 ? "El stock se ingresa después de guardar, en Inventario → Entrada de mercadería (F6)."
@@ -339,6 +345,7 @@ namespace Kexi.App
                 AfectoIva = _chkIva.Checked,
                 StockMinimo = _numMinimo.Value,
                 BotonVenta = _chkBoton.Checked,
+                ControlaVencimiento = _chkVence.Checked,
                 Activo = _p.Activo,
                 Codigos = codigos
             };

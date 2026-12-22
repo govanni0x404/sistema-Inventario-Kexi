@@ -122,6 +122,8 @@ namespace Kexi.App
             if (u.PuedeEditarCatalogo)
             {
                 inventario.Add(Item("Entrada de mercadería", Keys.F6, () => Abrir(new InventarioForm(ModoInventario.Entrada))));
+                inventario.Add(Item("Lo que falta comprar", Keys.None, () => Abrir(new FaltantesForm())));
+                inventario.Add(Item("Pedidos a proveedores", Keys.None, () => Abrir(new PedidosForm())));
                 inventario.Add(Item("Salida o merma", Keys.F8, () => Abrir(new InventarioForm(ModoInventario.Salida))));
             }
             if (u.Puede(Permisos.Ajuste)) inventario.Add(Item("Conteo y ajuste", Keys.F9, () => Abrir(new InventarioForm(ModoInventario.Conteo))));
@@ -132,6 +134,7 @@ namespace Kexi.App
                 inventario.Add(new ToolStripSeparator());
                 inventario.Add(Item("Historial de un producto", Keys.F7, () => Abrir(new KardexForm(null))));
                 inventario.Add(Item("Productos con stock bajo", Keys.None, () => Abrir(new ProductosForm(soloStockBajo: true))));
+                inventario.Add(Item("Productos por vencer", Keys.None, () => Abrir(new VencimientosForm())));
             }
             if (u.EsAdmin && _cfg.Modo == ModoEquipo.Caja) inventario.Add(Item("Poner inventario en 0...", Keys.None, () => Abrir(new InventarioCeroForm(_cfg.CarpetaRespaldos)))); // solo ahí se guarda el respaldo
             if (u.EsAdmin) inventario.Add(Item("Bodegas...", Keys.None, () => Abrir(new BodegasForm(), refrescar: true)));

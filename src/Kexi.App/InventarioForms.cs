@@ -17,7 +17,7 @@ namespace Kexi.App
     /// </summary>
     internal class InventarioForm : Ventana
     {
-        private const int ColStock = 2, ColCantidad = 3, ColUltima = 4; // última: costo (entrada) o diferencia (conteo)
+        private const int ColStock = 2, ColCantidad = 3, ColUltima = 4, ColVence = 5; // última: costo (entrada) o diferencia (conteo)
 
         private readonly ModoInventario _modo;
         private readonly ComboBox _cboTipo = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList };
@@ -31,12 +31,15 @@ namespace Kexi.App
         private readonly ComboBox _cboBodega = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList };
         private readonly ComboBox _cboDestino = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList };
         private bool _guardado;
+        private readonly Pedido _pedido;
         private int? BodegaId => (_cboBodega.SelectedItem as Bodega)?.Id;
 
-        public InventarioForm(ModoInventario modo)
+        /// <param name="pedido">Entrada: el pedido que llegó; deja listo lo que falta por recibir.</param>
+        public InventarioForm(ModoInventario modo, Pedido pedido = null)
         {
             _modo = modo;
-            Text = modo == ModoInventario.Entrada ? "Entrada de mercadería" : modo == ModoInventario.Salida ? "Salida o merma" : modo == ModoInventario.Traslado ? "Traslado entre bodegas" : "Conteo y ajuste de stock";
+            _pedido = pedido;
+            Text = pedido != null ? $"Recibir el pedido N° {pedido.Numero} de {pedido.ProveedorNombre}" : modo == ModoInventario.Entrada ? "Entrada de mercadería" : modo == ModoInventario.Salida ? "Salida o merma" : modo == ModoInventario.Traslado ? "Traslado entre bodegas" : "Conteo y ajuste de stock";
             Font = Estilo.Normal;
             StartPosition = FormStartPosition.CenterParent;
             Size = new Size(960, 680);
@@ -113,8 +116,42 @@ namespace Kexi.App
             };
 
             CargarListas();
+            if (pedido != null) CargarPedido();
             Resumir();
             Shown += (s, e) => _txtEscanear.Focus();
+        }
+
+        private void CargarPedido()
+        {
+            _cboTipo.SelectedItem = _cboTipo.Items.Cast<TipoInventario>().FirstOrDefault(x => x.Codigo == TipoInventario.Compra);
+            var proveedor = _cboProveedor.Items.Cast<Opcion>().FirstOrDefault(o => o.Id == _pedido.ProveedorId);
+            if (proveedor == null) _cboProveedor.Items.Add(proveedor = new Opcion(_pedido.ProveedorId, _pedido.ProveedorNombre)); // lo desactivaron después de pedirle
+            _cboProveedor.SelectedItem = proveedor;
+            _cboTipo.Enabled = _cboProveedor.Enabled = false;
+            Ui.Intentar(this, () =>
+            {
+                foreach (var l in _pedido.Lineas.Where(l => l.PorLlegar > 0))
+                {
+                    var fila = Fila(ProductoRepo.Obtener(l.ProductoId, BodegaId));
+                    fila.Cells[ColCantidad].Value = l.PorLlegar.ToString("0.###");
+                    if (l.CostoUnitario.HasValue) fila.Cells[ColUltima].Value = l.CostoUnitario.ToString();
+                }
+            });
+        }
+
+        private DataGridViewRow Fila(Producto p)
+        {
+            var fila = _grilla.Rows[_grilla.Rows.Add(p.CodigoBarras, p.Nombre, Ui.FormatoCantidad(p.Stock, p.EsPeso), "")];
+            fila.Tag = p;
+            if (_modo != ModoInventario.Entrada) return fila;
+            fila.Cells[ColUltima].Value = p.Costo.ToString();
+            if (p.ControlaVencimiento) _grilla.Columns[ColVence].Visible = true;
+            else
+            {
+                fila.Cells[ColVence].ReadOnly = true;
+                fila.Cells[ColVence].Style.BackColor = Estilo.Superficie;
+            }
+            return fila;
         }
 
         private void CargarBodegas()
@@ -158,7 +195,7 @@ namespace Kexi.App
             Columna("Producto", 260, false, false);
             Columna("Stock actual", 80, true, false);
             Columna(_modo == ModoInventario.Conteo ? "Contado" : "Cantidad", 80, true, true);
-            if (_modo == ModoInventario.Entrada) Columna("Costo neto", 90, true, true);
+            if (_modo == ModoInventario.Entrada) { Columna("Costo neto", 90, true, true); Columna("Vence", 85, true, true); _grilla.Columns[ColVence].Visible = false; }
             if (_modo == ModoInventario.Conteo) Columna("Diferencia", 80, true, false);
         }
 
@@ -238,13 +275,7 @@ namespace Kexi.App
         {
             _txtEscanear.Clear();
             var fila = _grilla.Rows.Cast<DataGridViewRow>().FirstOrDefault(r => ((Producto)r.Tag).Id == p.Id);
-            if (fila == null)
-            {
-                int i = _grilla.Rows.Add(p.CodigoBarras, p.Nombre, Ui.FormatoCantidad(p.Stock, p.EsPeso), "");
-                fila = _grilla.Rows[i];
-                fila.Tag = p;
-                if (_modo == ModoInventario.Entrada) fila.Cells[ColUltima].Value = p.Costo.ToString();
-            }
+            if (fila == null) fila = Fila(p);
 
             if (factor.HasValue && !p.EsPeso)
             {
@@ -271,7 +302,7 @@ namespace Kexi.App
             var p = (Producto)fila.Tag;
             fila.Cells[col].ErrorText = "";
             var error = col == ColCantidad ? ErrorCantidad(fila, p, out _)
-                : col == ColUltima && _modo == ModoInventario.Entrada ? ErrorCosto(fila, out _) : null;
+                : col == ColUltima && _modo == ModoInventario.Entrada ? ErrorCosto(fila, out _) : col == ColVence ? ErrorVence(fila, out _) : null;
             if (error != null) fila.Cells[col].ErrorText = error;
 
             if (_modo == ModoInventario.Conteo && col == ColCantidad)
@@ -307,6 +338,19 @@ namespace Kexi.App
             return Ui.LeerPesos(texto, out costo) && costo <= 999_999_999 ? null : "El costo debe ser un monto en pesos, sin decimales";
         }
 
+        private static string ErrorVence(DataGridViewRow fila, out DateTime? vence)
+        {
+            vence = null;
+            var texto = fila.Cells[ColVence].Value?.ToString();
+            if (string.IsNullOrWhiteSpace(texto)) return null;
+            if (!Fechas.Leer(texto, out var f)) return "Escriba la fecha como día-mes-año (ejemplo: 25-12-2026)";
+            if (f < DateTime.Today) return "Esa fecha ya pasó";
+            if (f > DateTime.Today.AddYears(20)) return "Esa fecha es demasiado lejana";
+            vence = f;
+            fila.Cells[ColVence].Value = f.ToString("dd-MM-yyyy");
+            return null;
+        }
+
         private void Resumir()
         {
             decimal total = 0;
@@ -328,6 +372,7 @@ namespace Kexi.App
                 ProveedorId = (_cboProveedor.SelectedItem as Opcion)?.Id,
                 NumeroDocumento = _txtNumero.Text,
                 Observacion = _txtObservacion.Text,
+                PedidoId = _pedido?.Id,
                 ActualizarCosto = _modo == ModoInventario.Entrada && _chkCosto.Checked
             };
             foreach (DataGridViewRow f in _grilla.Rows)
@@ -337,6 +382,8 @@ namespace Kexi.App
                 int col = ColCantidad;
                 var error = ErrorCantidad(f, p, out var cantidad);
                 if (error == null && _modo == ModoInventario.Entrada) { error = ErrorCosto(f, out costo); col = ColUltima; }
+                DateTime? vence = null;
+                if (error == null && _modo == ModoInventario.Entrada) { error = ErrorVence(f, out vence); if (error != null) col = ColVence; }
                 if (error != null)
                 {
                     _grilla.CurrentCell = f.Cells[col];
@@ -346,7 +393,7 @@ namespace Kexi.App
                 }
                 doc.Lineas.Add(new LineaInventario
                 {
-                    ProductoId = p.Id, Cantidad = cantidad,
+                    ProductoId = p.Id, Cantidad = cantidad, Vence = vence,
                     CostoUnitario = _modo == ModoInventario.Entrada && costo > 0 ? costo : (long?)null
                 });
             }
@@ -359,8 +406,9 @@ namespace Kexi.App
             if (doc == null) return;
             if (_modo == ModoInventario.Salida && doc.Tipo == null) { Ui.Aviso(this, "Elija el motivo de la salida."); _cboTipo.Focus(); _cboTipo.DroppedDown = true; return; }
             if (doc.Lineas.Count == 0) { Ui.Aviso(this, "Agregue al menos un producto."); _txtEscanear.Focus(); return; }
+            var sinFecha = _modo != ModoInventario.Entrada ? new List<string>() : _grilla.Rows.Cast<DataGridViewRow>().Select(f => (Producto)f.Tag).Where(p => p.ControlaVencimiento && doc.Lineas.First(l => l.ProductoId == p.Id).Vence == null).Select(p => p.Nombre).ToList();
             var accion = _modo == ModoInventario.Entrada ? "la entrada" : _modo == ModoInventario.Salida ? "la salida" : _modo == ModoInventario.Traslado ? "el traslado" : "el conteo";
-            if (!Ui.Confirmar(this, $"¿Registrar {accion} de {doc.Lineas.Count} producto(s)?\n\nEl stock se actualiza de inmediato.")) return;
+            if (!Ui.Confirmar(this, $"¿Registrar {accion} de {doc.Lineas.Count} producto(s)?\n\nEl stock se actualiza de inmediato." + (sinFecha.Count == 0 ? "" : "\n\nSin fecha de vencimiento: " + string.Join(", ", sinFecha.Take(3)) + (sinFecha.Count > 3 ? $" y {sinFecha.Count - 3} más" : "") + "."))) return;
             if (!Ui.Intentar(this, () =>
             {
                 if (_modo != ModoInventario.Traslado) InventarioRepo.Registrar(doc, Sesion.Usuario.Id);

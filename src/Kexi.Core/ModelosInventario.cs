@@ -85,6 +85,8 @@ namespace Kexi.Core
         public int? BodegaId { get; set; }
         public int? ProveedorId { get; set; }
         public string NumeroDocumento { get; set; }
+        /// <summary>El pedido que se está recibiendo.</summary>
+        public int? PedidoId { get; set; }
         public string Observacion { get; set; }
         /// <summary>En entradas: deja el costo ingresado como nuevo costo del producto.</summary>
         public bool ActualizarCosto { get; set; }
@@ -98,6 +100,8 @@ namespace Kexi.Core
         public decimal Cantidad { get; set; }
         /// <summary>Costo neto (sin IVA) por unidad o kilo; solo en entradas.</summary>
         public long? CostoUnitario { get; set; }
+        /// <summary>Solo en entradas, si se sabe.</summary>
+        public System.DateTime? Vence { get; set; }
     }
 
     public class MovimientoKardex

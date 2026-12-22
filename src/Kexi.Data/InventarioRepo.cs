@@ -34,6 +34,11 @@ namespace Kexi.Data
                     "SELECT CODIGO, NOMBRE, SIGNO FROM TIPOS_INVENTARIO WHERE CODIGO = @t", new { t = doc.Tipo ?? "" }, tx);
                 if (tipo == null || tipo.Codigo == TipoInventario.Cortesia) throw new ValidacionException("Seleccione el tipo de movimiento.");
                 if (tipo.Signo == 0) AuditoriaRepo.Exigir(cn, tx, usuarioId, Permisos.Ajuste, "Su usuario no tiene permiso para corregir el stock con un conteo.");
+                if (doc.PedidoId.HasValue)
+                {
+                    if (tipo.Codigo != TipoInventario.Compra) throw new ValidacionException("Un pedido se recibe como compra a proveedor.");
+                    doc.ProveedorId = PedidoRepo.Bloquear(cn, tx, doc.PedidoId.Value).ProveedorId;
+                }
                 if (!tipo.UsaProveedor) { doc.ProveedorId = null; doc.NumeroDocumento = null; }
 
                 int bodega = doc.BodegaId ?? BodegaRepo.IdDeEsteEquipo(cn, tx);
@@ -61,14 +66,14 @@ namespace Kexi.Data
                     throw new ValidacionException("Lo contado es igual al stock del sistema: no hay nada que ajustar.");
 
                 doc.Id = cn.ExecuteScalar<int>(
-                    "INSERT INTO INVENTARIO_DOCUMENTOS (TIPO, USUARIO_ID, PROVEEDOR_ID, NUMERO_DOCUMENTO, OBSERVACION, EQUIPO_ID, BODEGA_ID) " +
-                    "VALUES (@Tipo, @usuarioId, @ProveedorId, @NumeroDocumento, @Observacion, @equipo, @bodega) RETURNING ID",
-                    new { doc.Tipo, usuarioId, doc.ProveedorId, doc.NumeroDocumento, doc.Observacion, equipo = AuditoriaRepo.EquipoId(cn, tx), bodega }, tx);
+                    "INSERT INTO INVENTARIO_DOCUMENTOS (TIPO, USUARIO_ID, PROVEEDOR_ID, NUMERO_DOCUMENTO, OBSERVACION, EQUIPO_ID, BODEGA_ID, PEDIDO_ID) " +
+                    "VALUES (@Tipo, @usuarioId, @ProveedorId, @NumeroDocumento, @Observacion, @equipo, @bodega, @PedidoId) RETURNING ID",
+                    new { doc.Tipo, usuarioId, doc.ProveedorId, doc.NumeroDocumento, doc.Observacion, equipo = AuditoriaRepo.EquipoId(cn, tx), bodega, doc.PedidoId }, tx);
 
                 foreach (var (l, cantidad, costo) in cambios)
                 {
-                    cn.Execute("INSERT INTO INVENTARIO_DETALLE (DOCUMENTO_ID, PRODUCTO_ID, CANTIDAD, COSTO_UNITARIO) VALUES (@doc, @prod, @cantidad, @costo)",
-                        new { doc = doc.Id, prod = l.ProductoId, cantidad, costo }, tx);
+                    cn.Execute("INSERT INTO INVENTARIO_DETALLE (DOCUMENTO_ID, PRODUCTO_ID, CANTIDAD, COSTO_UNITARIO, VENCE) VALUES (@doc, @prod, @cantidad, @costo, @vence)",
+                        new { doc = doc.Id, prod = l.ProductoId, cantidad, costo, vence = tipo.Signo > 0 ? l.Vence : null }, tx);
                     StockRepo.Mover(cn, tx, l.ProductoId, bodega, cantidad);
                     if (tipo.Signo > 0 && doc.ActualizarCosto && costo > 0)
                         cn.Execute("UPDATE PRODUCTOS SET COSTO = @costo, ACTUALIZADO_EN = CURRENT_TIMESTAMP WHERE ID = @id",

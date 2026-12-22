@@ -96,6 +96,8 @@ namespace Kexi.Core
         public decimal StockMinimo { get; set; }
         /// <summary>Se muestra como botón en el punto de venta.</summary>
         public bool BotonVenta { get; set; }
+        /// <summary>Al recibirlo se puede anotar su fecha de vencimiento.</summary>
+        public bool ControlaVencimiento { get; set; }
         public bool Activo { get; set; } = true;
 
         // Solo lectura, para mostrar en listados

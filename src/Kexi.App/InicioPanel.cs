@@ -21,7 +21,7 @@ namespace Kexi.App
 
         private class Datos
         {
-            public int StockBajo;
+            public int StockBajo, PorVencer;
             public SesionCaja Caja;
             public List<TotalDia> Totales = new List<TotalDia>();
         }
@@ -111,6 +111,7 @@ namespace Kexi.App
         private Datos Leer(DateTime hoy)
         {
             var d = new Datos { StockBajo = ProductoRepo.ContarStockBajo() };
+            if (Sesion.Usuario.PuedeEditarCatalogo) d.PorVencer = PedidoRepo.PorVencer(15).Count;
             if (_verCaja) d.Caja = CajaRepo.Abierta(_equipo);
             if (!_verMontos) return d;
             var desde = hoy.AddDays(1 - Dias);
@@ -125,7 +126,7 @@ namespace Kexi.App
 
         private void Mostrar(Datos d, DateTime hoy)
         {
-            _stock.Mostrar(d.StockBajo.ToString("N0", Es), d.StockBajo == 0 ? "Todo en orden" : "Clic para ver cuáles reponer", d.StockBajo > 0 ? Estilo.Error : Estilo.Ok);
+            _stock.Mostrar(d.StockBajo.ToString("N0", Es), d.PorVencer > 0 ? $"{d.PorVencer} por vencer: vea Inventario" : d.StockBajo == 0 ? "Todo en orden" : "Clic para ver cuáles reponer", d.StockBajo + d.PorVencer > 0 ? Estilo.Error : Estilo.Ok);
             if (_verCaja)
             {
                 if (d.Caja == null) _caja.Mostrar("Cerrada", "Clic para abrirla", Estilo.TextoSuave);

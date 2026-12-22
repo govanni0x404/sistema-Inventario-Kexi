@@ -232,6 +232,28 @@ namespace Kexi.Core
             return h.Terminar("Documento interno: no es boleta ni factura.");
         }
 
+        public static Hoja DePedido(Pedido p, Proveedor pr, DatosNegocio n)
+        {
+            var h = new Hoja();
+            h.Encabezado(n, "PEDIDO", "N° " + p.Numero, "Fecha: " + p.Fecha.ToString("dd-MM-yyyy", CultureInfo.InvariantCulture));
+            h.Parrafo("Proveedor: " + pr.Nombre + (pr.Rut == null ? "" : "   RUT: " + pr.Rut), 11, true);
+            var contacto = string.Join("   ", new[] { pr.Contacto, pr.Telefono, pr.Email }.Where(x => !string.IsNullOrWhiteSpace(x)));
+            if (contacto.Length > 0) h.Parrafo(contacto);
+            h.Parrafo("Pide: " + p.UsuarioNombre);
+            if (p.Nota != null) h.Parrafo("Nota: " + p.Nota);
+            h.Y += 4;
+            h.Tabla(new (string, float, bool)[] { ("Código", 34, false), ("Producto", 84, false), ("Cantidad", 24, true), ("Costo neto", 24, true), ("Total", 26, true) }, p.Lineas.Select(l => new[]
+            {
+                l.CodigoBarras ?? "", l.Nombre, l.EsPeso ? l.Cantidad.ToString("0.000", Chile) + " kg" : l.Cantidad.ToString("#,0.###", Chile),
+                l.CostoUnitario.HasValue ? Clp.Formatear(l.CostoUnitario.Value) : "", l.CostoUnitario.HasValue ? Clp.Formatear(l.Total) : ""
+            }));
+            h.Reservar(24);
+            h.Total("TOTAL NETO", Clp.Formatear(p.Lineas.Sum(l => l.Total)), grande: true);
+            h.Y += 8;
+            h.Parrafo("Costos de referencia, sin IVA.", 9, gris: 70);
+            return h.Terminar("Pedido a proveedor: documento interno.");
+        }
+
         public static Hoja DeCotizacion(Preventa p, DatosNegocio n)
         {
             var h = new Hoja();
