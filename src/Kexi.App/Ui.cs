@@ -1,6 +1,7 @@
 using System;
 using System.Drawing;
 using System.Globalization;
+using System.Linq;
 using System.Reflection;
 using System.Windows.Forms;
 using Kexi.Core;
@@ -120,8 +121,21 @@ namespace Kexi.App
 
         public static TextBox Texto(int maximo) => new TextBox { MaxLength = maximo };
 
-        public static Button Boton(string texto, int ancho = 120) =>
-            new Button { Text = texto, Width = ancho, Height = 34, Margin = new Padding(6, 3, 0, 3) };
+        /// <param name="ancho">Ancho mínimo: crece si el ícono y el texto no caben.</param>
+        public static BotonKexi Boton(string texto, int ancho = 120)
+        {
+            var b = new BotonKexi(texto) { Height = 34, Margin = new Padding(6, 3, 0, 3), Font = Estilo.Normal };
+            // El texto se mide en pixeles reales; el ancho va al 100 % porque la ventana lo agranda al abrirse
+            int real = TextRenderer.MeasureText(texto, Estilo.Normal).Width + (b.Image?.Width ?? 0);
+            b.Width = Math.Max(ancho, real * 100 / Estilo.Px(100) + 22);
+            return b;
+        }
+
+        private static readonly string[] AccionesPrincipales =
+        {
+            "Guardar", "Aceptar", "Registrar", "Importar", "Elegir", "Autorizar", "Restaurar", "Continuar", "Confirmar", "Hacer", "Abrir caja",
+            "Cerrar caja", "Nuev", "Respaldar"
+        };
 
         /// <summary>Barra inferior de botones alineados a la derecha.</summary>
         public static FlowLayoutPanel BarraBotones(params Button[] botones)
@@ -129,17 +143,21 @@ namespace Kexi.App
             var p = new FlowLayoutPanel
             {
                 Dock = DockStyle.Bottom, FlowDirection = FlowDirection.RightToLeft, Height = 52,
-                Padding = new Padding(10, 8, 10, 8), BackColor = Color.FromArgb(232, 234, 238)
+                Padding = new Padding(10, 5, 10, 5), BackColor = Estilo.Superficie
             };
+            p.Paint += (s, e) => { using (var l = new Pen(Estilo.Borde)) e.Graphics.DrawLine(l, 0, 0, p.Width, 0); };
             p.Controls.AddRange(botones);
+            // Uno solo va destacado: lo que normalmente se viene a hacer en la ventana
+            var principal = botones.OfType<BotonKexi>().FirstOrDefault(b => AccionesPrincipales.Any(a => b.Text.StartsWith(a)));
+            if (principal != null) principal.Aspecto = Aspecto.Principal;
             return p;
         }
 
         /// <summary>Etiqueta con la versión, para la esquina inferior derecha de una ventana.</summary>
         public static Label EtiquetaVersion() => new Label
         {
-            Text = VersionApp.Texto, AutoSize = true, ForeColor = Estilo.TextoSuave,
-            Anchor = AnchorStyles.Bottom | AnchorStyles.Right
+            Text = VersionApp.Texto, Dock = DockStyle.Bottom, Height = 26, ForeColor = Estilo.TextoSuave,
+            TextAlign = ContentAlignment.MiddleRight, Padding = new Padding(0, 0, 6, 0)
         };
 
         /// <summary>Evita el parpadeo de las grillas en equipos lentos.</summary>
@@ -156,14 +174,22 @@ namespace Kexi.App
                 AllowUserToResizeRows = false, SelectionMode = DataGridViewSelectionMode.FullRowSelect, MultiSelect = false,
                 RowHeadersVisible = false, AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill,
                 BackgroundColor = Color.White, BorderStyle = BorderStyle.None, StandardTab = true,
-                ColumnHeadersHeightSizeMode = DataGridViewColumnHeadersHeightSizeMode.DisableResizing, ColumnHeadersHeight = 32,
-                EnableHeadersVisualStyles = false
+                ColumnHeadersHeightSizeMode = DataGridViewColumnHeadersHeightSizeMode.DisableResizing, ColumnHeadersHeight = Estilo.Px(34),
+                EnableHeadersVisualStyles = false, GridColor = Color.FromArgb(230, 233, 238),
+                CellBorderStyle = DataGridViewCellBorderStyle.SingleHorizontal, ColumnHeadersBorderStyle = DataGridViewHeaderBorderStyle.None
             };
-            g.RowTemplate.Height = 28;
+            g.RowTemplate.Height = Estilo.Px(30);
             g.ColumnHeadersDefaultCellStyle.Font = Estilo.Negrita;
-            g.ColumnHeadersDefaultCellStyle.BackColor = Color.FromArgb(225, 230, 238);
+            g.ColumnHeadersDefaultCellStyle.BackColor = Estilo.Actual.Suave;
+            g.ColumnHeadersDefaultCellStyle.SelectionBackColor = Estilo.Actual.Suave; // el título no se pinta al elegir una fila
+            g.ColumnHeadersDefaultCellStyle.ForeColor = g.ColumnHeadersDefaultCellStyle.SelectionForeColor = Estilo.Texto;
+            g.DefaultCellStyle.ForeColor = Estilo.Texto;
+            g.DefaultCellStyle.SelectionForeColor = Color.White;
             g.DefaultCellStyle.SelectionBackColor = Estilo.Primario;
-            g.AlternatingRowsDefaultCellStyle.BackColor = Color.FromArgb(248, 249, 251);
+            g.AlternatingRowsDefaultCellStyle.BackColor = Estilo.FilaAlterna;
+            g.DefaultCellStyle.Padding = g.ColumnHeadersDefaultCellStyle.Padding = new Padding(4, 0, 4, 0);
+            // El título de las columnas de números va a la derecha, sobre sus números
+            g.ColumnAdded += (s, e) => e.Column.HeaderCell.Style.Alignment = e.Column.DefaultCellStyle.Alignment;
             DobleBuffer(g);
             return g;
         }

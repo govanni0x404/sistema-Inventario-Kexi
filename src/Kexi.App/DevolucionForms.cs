@@ -9,7 +9,7 @@ using Kexi.Data;
 namespace Kexi.App
 {
     /// <summary>Ventas realizadas y notas de crédito: buscar, ver el documento y hacer devoluciones.</summary>
-    internal class VentasForm : Form
+    internal class VentasForm : Ventana
     {
         private readonly ComboBox _cboTipo = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 150, Margin = new Padding(3, 5, 10, 3) };
         private readonly DateTimePicker _desde = new DateTimePicker { Format = DateTimePickerFormat.Short, Width = 110, Margin = new Padding(3, 5, 8, 3) };
@@ -140,7 +140,7 @@ namespace Kexi.App
     }
 
     /// <summary>Elegir qué se devuelve de una venta. Genera la nota de crédito interna.</summary>
-    internal class DevolucionForm : Form
+    internal class DevolucionForm : Ventana
     {
         private const int ColDevolver = 3, ColMonto = 4;
         private readonly Venta _venta;
@@ -173,7 +173,7 @@ namespace Kexi.App
             {
                 var c = new DataGridViewTextBoxColumn { HeaderText = titulo, FillWeight = peso, ReadOnly = titulo != "A devolver", SortMode = DataGridViewColumnSortMode.NotSortable, MaxInputLength = 12 };
                 if (titulo != "Producto") c.DefaultCellStyle.Alignment = DataGridViewContentAlignment.MiddleRight;
-                if (titulo == "A devolver") c.DefaultCellStyle.BackColor = Color.FromArgb(255, 252, 230);
+                if (titulo == "A devolver") c.DefaultCellStyle.BackColor = Estilo.Editable;
                 _grilla.Columns.Add(c);
             }
             foreach (var l in venta.Lineas)
@@ -299,7 +299,7 @@ namespace Kexi.App
     }
 
     /// <summary>Un administrador escribe su clave para autorizar, sin cerrar la sesión del cajero.</summary>
-    internal class AutorizarForm : Form
+    internal class AutorizarForm : Ventana
     {
         public Usuario Autoriza { get; private set; }
 

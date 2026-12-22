@@ -13,7 +13,7 @@ using Kexi.Data;
 namespace Kexi.App
 {
     /// <summary>Respaldar, restaurar y configurar el respaldo automático. Solo en la Caja principal.</summary>
-    internal class RespaldosForm : Form
+    internal class RespaldosForm : Ventana
     {
         private readonly DataGridView _grilla = Ui.Grilla();
         private readonly CheckBox _chkAuto = new CheckBox { Text = $"Hacer un respaldo automático cada día (se guardan los últimos {RespaldoRepo.AutomaticosQueSeGuardan})", AutoSize = true };
@@ -178,7 +178,7 @@ namespace Kexi.App
     }
 
     /// <summary>Muestra qué trae el respaldo y pide escribir una palabra: no se restaura por un clic sin querer.</summary>
-    internal class ConfirmarRestaurarForm : Form
+    internal class ConfirmarRestaurarForm : Ventana
     {
         private const string Palabra = "RESTAURAR";
 
@@ -215,7 +215,7 @@ namespace Kexi.App
     }
 
     /// <summary>Pide una sola vez la clave del administrador de Firebird, para dar el permiso de restaurar.</summary>
-    internal class PermisoForm : Form
+    internal class PermisoForm : Ventana
     {
         public PermisoForm()
         {
@@ -245,7 +245,7 @@ namespace Kexi.App
     }
 
     /// <summary>Ventana "espere un momento": hace el trabajo en segundo plano para que Kexi no parezca pegado.</summary>
-    internal class EsperaForm : Form
+    internal class EsperaForm : Ventana
     {
         private readonly Label _lbl = new Label { Dock = DockStyle.Top, Height = 50, TextAlign = ContentAlignment.MiddleCenter };
         private bool _terminado;

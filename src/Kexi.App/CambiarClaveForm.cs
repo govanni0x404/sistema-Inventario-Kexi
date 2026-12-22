@@ -4,7 +4,7 @@ using Kexi.Data;
 
 namespace Kexi.App
 {
-    internal class CambiarClaveForm : Form
+    internal class CambiarClaveForm : Ventana
     {
         private readonly Usuario _usuario;
         private readonly bool _forzado;

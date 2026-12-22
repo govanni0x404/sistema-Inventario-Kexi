@@ -7,7 +7,7 @@ using Kexi.Data;
 namespace Kexi.App
 {
     /// <summary>Inicio de sesión. Si el usuario debe cambiar su clave, se le pide antes de entrar.</summary>
-    internal class LoginForm : Form
+    internal class LoginForm : Ventana
     {
         private readonly TextBox _txtUsuario = new TextBox { MaxLength = 40 };
         private readonly TextBox _txtClave = new TextBox { MaxLength = 100, UseSystemPasswordChar = true };
@@ -22,19 +22,21 @@ namespace Kexi.App
             FormBorderStyle = FormBorderStyle.FixedDialog;
             MaximizeBox = MinimizeBox = false;
             StartPosition = FormStartPosition.CenterScreen;
-            ClientSize = new Size(400, 380);
-            BackColor = Color.White;
+            ClientSize = new Size(400, 430);
+            BackColor = Estilo.Superficie;
 
-            var titulo = new Label { Text = "Kexi", Font = Estilo.Titulo, ForeColor = Estilo.Primario, AutoSize = false, Height = 50, TextAlign = ContentAlignment.MiddleCenter };
-            var negocio = new Label { Text = nombreNegocio, Font = Estilo.Subtitulo, ForeColor = Estilo.TextoSuave, AutoSize = false, Height = 28, TextAlign = ContentAlignment.MiddleCenter };
-            var btnEntrar = new Button { Text = "Entrar", Height = 38, BackColor = Estilo.Primario, ForeColor = Color.White, FlatStyle = FlatStyle.Flat, Font = Estilo.Negrita };
-            btnEntrar.FlatAppearance.BorderSize = 0;
-            var btnSalir = new Button { Text = "Salir", Height = 32, DialogResult = DialogResult.Cancel };
+            var titulo = new Label { Text = "Kexi", Font = Estilo.Titulo, ForeColor = Color.White, Dock = DockStyle.Top, Height = 54, TextAlign = ContentAlignment.BottomCenter };
+            var negocio = new Label { Text = nombreNegocio, Font = Estilo.Subtitulo, ForeColor = Estilo.Actual.LateralSuave, Dock = DockStyle.Fill, TextAlign = ContentAlignment.TopCenter, UseMnemonic = false };
+            var btnEntrar = new BotonKexi("Entrar") { Height = 38, Aspecto = Aspecto.Principal, Font = Estilo.Negrita };
+            var btnSalir = new BotonKexi("Salir") { Height = 34, DialogResult = DialogResult.Cancel };
+            var franja = new Panel { Dock = DockStyle.Top, Height = 104, BackColor = Estilo.Actual.Lateral };
+            franja.Controls.Add(negocio);
+            franja.Controls.Add(titulo);
 
-            var col = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(50, 20, 50, 10), ColumnCount = 1 };
+            var col = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(50, 8, 50, 10), ColumnCount = 1 };
             foreach (var c in new Control[]
             {
-                titulo, negocio, new Label { Text = "Usuario", AutoSize = true, Margin = new Padding(3, 14, 3, 2) }, _txtUsuario,
+                new Label { Text = "Usuario", AutoSize = true, Margin = new Padding(3, 14, 3, 2) }, _txtUsuario,
                 new Label { Text = "Clave", AutoSize = true, Margin = new Padding(3, 10, 3, 2) }, _txtClave, _lblError, btnEntrar, btnSalir
             })
             {
@@ -42,10 +44,12 @@ namespace Kexi.App
                 col.Controls.Add(c);
             }
 
+            col.Controls.Add(new Panel { Height = 0 }); // ocupa lo que sobra, para no estirar el último botón
+
             var version = Ui.EtiquetaVersion();
-            Controls.Add(version);
-            version.Location = new Point(ClientSize.Width - version.PreferredWidth - 8, ClientSize.Height - version.PreferredHeight - 6);
             Controls.Add(col);
+            Controls.Add(version);
+            Controls.Add(franja);
 
             AcceptButton = btnEntrar;
             CancelButton = btnSalir;

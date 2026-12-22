@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Drawing;
 using System.Threading.Tasks;
 using System.Windows.Forms;
@@ -19,10 +20,15 @@ namespace Kexi.App
         private bool _respaldando, _probandoRed, _conRed = true;
         private readonly Timer _timerRed = new Timer { Interval = 15_000 };
         private readonly Label _lblNegocio = new Label();
-        private readonly LinkLabel _lblStockBajo = new LinkLabel();
+        private readonly InicioPanel _inicio;
+        private readonly Dictionary<Keys, Action> _atajos = new Dictionary<Keys, Action>();
+        private readonly Timer _timerInicio = new Timer { Interval = 60_000 }; // ventas de otros equipos
 
         /// <summary>true si el usuario eligió "Cerrar sesión" (volver al login en vez de salir).</summary>
         public bool CerrarSesionSolicitada { get; private set; }
+
+        /// <summary>true si hay que abrir de nuevo esta ventana sin pedir la clave (cambió los colores).</summary>
+        public bool ReabrirSolicitado { get; private set; }
 
         public MainForm(ConfigEquipo cfg)
         {
@@ -34,7 +40,9 @@ namespace Kexi.App
             BackColor = Estilo.Fondo;
             KeyPreview = true;
 
-            Controls.Add(CrearCentro());
+            _inicio = new InicioPanel(_cfg.NombreEquipo, () => Abrir(new CajaForm()), () => Abrir(new ProductosForm(soloStockBajo: true)),
+                () => Abrir(new ReportesForm(TipoReporte.VentasPorDia)), Accesos());
+            Controls.Add(_inicio);
             Controls.Add(CrearMenu());
             Controls.Add(CrearBarraEstado());
 
@@ -48,87 +56,169 @@ namespace Kexi.App
             }
             _timerRed.Tick += (s, e) => ProbarRed();
             _timerRed.Start();
-            FormClosed += (s, e) => { _timerRespaldo.Dispose(); _timerRed.Dispose(); };
+            _timerInicio.Tick += (s, e) => { if (ActiveForm == this) RefrescarResumen(); };
+            _timerInicio.Start();
+            FormClosed += (s, e) => { _timerRespaldo.Dispose(); _timerRed.Dispose(); _timerInicio.Dispose(); };
         }
 
-        private MenuStrip CrearMenu()
+        private Control CrearMenu()
         {
             var u = Sesion.Usuario;
-            var menu = new MenuStrip { Font = Estilo.Normal, Padding = new Padding(6, 4, 0, 4) };
+            var menu = new Panel { Dock = DockStyle.Left, Width = Estilo.Px(232), BackColor = Estilo.Actual.Lateral };
+            var opciones = new List<Control>();
+
+            _lblNegocio.Font = Estilo.Chica;
+            _lblNegocio.ForeColor = Estilo.Actual.LateralSuave;
+            _lblNegocio.Dock = DockStyle.Fill;
+            _lblNegocio.AutoEllipsis = true;
+            _lblNegocio.UseMnemonic = false;
+            _lblNegocio.Padding = new Padding(Estilo.Px(18), 0, Estilo.Px(8), 0);
+            var cabecera = new Panel { Dock = DockStyle.Top, Height = Estilo.Px(86) };
+            cabecera.Controls.Add(_lblNegocio);
+            cabecera.Controls.Add(new Label
+            {
+                Text = "Kexi", Font = Estilo.Titulo, ForeColor = Color.White, Dock = DockStyle.Top, Height = Estilo.Px(52),
+                TextAlign = ContentAlignment.BottomLeft, Padding = new Padding(Estilo.Px(14), 0, 0, 0)
+            });
 
             if (u.PuedeVender)
             {
-                var ventas = new ToolStripMenuItem("Ventas");
-                ventas.DropDownItems.Add(Item("Punto de venta", Keys.F2, AbrirVenta));
-                ventas.DropDownItems.Add(Item("Ventas realizadas y devoluciones", Keys.F4, () => Abrir(new VentasForm())));
-                ventas.DropDownItems.Add(new ToolStripSeparator());
-                ventas.DropDownItems.Add(Item("Caja: abrir, ver y cerrar", Keys.F11, () => Abrir(new CajaForm())));
-                menu.Items.Add(ventas);
-                var clientes = new ToolStripMenuItem("Clientes");
-                clientes.Click += (s, e) => Abrir(new ClientesForm());
-                menu.Items.Add(clientes);
+                opciones.Add(Opcion("Vender", Icono.Carrito, Keys.F2, AbrirVenta));
+                opciones.Add(Opcion("Ventas y devoluciones", Icono.Lista, Keys.F4, () => Abrir(new VentasForm())));
+                opciones.Add(Opcion("Caja", Icono.Caja, Keys.F11, () => Abrir(new CajaForm())));
+                opciones.Add(Opcion("Clientes", Icono.Persona, Keys.None, () => Abrir(new ClientesForm())));
             }
 
-            var productos = new ToolStripMenuItem("Productos");
-            productos.DropDownItems.Add(Item("Productos", Keys.F3, () => Abrir(new ProductosForm())));
-            productos.DropDownItems.Add(Item("Categorías", Keys.None, () => Abrir(new CategoriasForm())));
-            productos.DropDownItems.Add(Item("Proveedores", Keys.None, () => Abrir(new ProveedoresForm())));
+            var productos = new List<ToolStripItem>
+            {
+                Item("Productos", Keys.F3, () => Abrir(new ProductosForm())),
+                Item("Categorías", Keys.None, () => Abrir(new CategoriasForm())),
+                Item("Proveedores", Keys.None, () => Abrir(new ProveedoresForm()))
+            };
             if (u.PuedeEditarCatalogo)
             {
-                productos.DropDownItems.Add(new ToolStripSeparator());
-                productos.DropDownItems.Add(Item("Importar desde Excel...", Keys.None, () => Abrir(new ImportarForm(_cfg))));
-                productos.DropDownItems.Add(Item("Exportar a Excel...", Keys.None, () => ImportarForm.Exportar(this)));
+                productos.Add(new ToolStripSeparator());
+                productos.Add(Item("Importar desde Excel...", Keys.None, () => Abrir(new ImportarForm(_cfg))));
+                productos.Add(Item("Exportar a Excel...", Keys.None, () => ImportarForm.Exportar(this)));
             }
-            menu.Items.Add(productos);
+            opciones.Add(Grupo("Productos", Icono.Producto, productos));
 
             if (u.PuedeEditarCatalogo)
-            {
-                var inventario = new ToolStripMenuItem("Inventario");
-                inventario.DropDownItems.Add(Item("Entrada de mercadería", Keys.F6, () => Abrir(new InventarioForm(ModoInventario.Entrada))));
-                inventario.DropDownItems.Add(Item("Salida o merma", Keys.F8, () => Abrir(new InventarioForm(ModoInventario.Salida))));
-                inventario.DropDownItems.Add(Item("Conteo y ajuste", Keys.F9, () => Abrir(new InventarioForm(ModoInventario.Conteo))));
-                inventario.DropDownItems.Add(new ToolStripSeparator());
-                inventario.DropDownItems.Add(Item("Historial de un producto", Keys.F7, () => Abrir(new KardexForm(null))));
-                inventario.DropDownItems.Add(Item("Productos con stock bajo", Keys.None, () => Abrir(new ProductosForm(soloStockBajo: true))));
-                menu.Items.Add(inventario);
-            }
+                opciones.Add(Grupo("Inventario", Icono.Bodega, new List<ToolStripItem>
+                {
+                    Item("Entrada de mercadería", Keys.F6, () => Abrir(new InventarioForm(ModoInventario.Entrada))),
+                    Item("Salida o merma", Keys.F8, () => Abrir(new InventarioForm(ModoInventario.Salida))),
+                    Item("Conteo y ajuste", Keys.F9, () => Abrir(new InventarioForm(ModoInventario.Conteo))),
+                    new ToolStripSeparator(),
+                    Item("Historial de un producto", Keys.F7, () => Abrir(new KardexForm(null))),
+                    Item("Productos con stock bajo", Keys.None, () => Abrir(new ProductosForm(soloStockBajo: true)))
+                }));
 
             if (u.EsAdmin) // muestran costos y ganancias
-            {
-                var reportes = new ToolStripMenuItem("Reportes");
-                reportes.DropDownItems.Add(Item("Ventas por día", Keys.F5, () => Abrir(new ReportesForm(TipoReporte.VentasPorDia))));
-                reportes.DropDownItems.Add(Item("Productos más vendidos", Keys.None, () => Abrir(new ReportesForm(TipoReporte.ProductosMasVendidos))));
-                reportes.DropDownItems.Add(Item("Valor del inventario", Keys.None, () => Abrir(new ReportesForm(TipoReporte.ValorInventario))));
-                menu.Items.Add(reportes);
-            }
+                opciones.Add(Grupo("Reportes", Icono.Grafico, new List<ToolStripItem>
+                {
+                    Item("Ventas por día", Keys.F5, () => Abrir(new ReportesForm(TipoReporte.VentasPorDia))),
+                    Item("Productos más vendidos", Keys.None, () => Abrir(new ReportesForm(TipoReporte.ProductosMasVendidos))),
+                    Item("Valor del inventario", Keys.None, () => Abrir(new ReportesForm(TipoReporte.ValorInventario)))
+                }));
 
-            var config = new ToolStripMenuItem("Configuración");
+            var config = new List<ToolStripItem>();
             if (u.EsAdmin)
             {
-                config.DropDownItems.Add(Item("Datos del negocio...", Keys.None, () => Abrir(new NegocioForm(), refrescar: true)));
-                config.DropDownItems.Add(Item("Usuarios...", Keys.None, () => Abrir(new UsuariosForm())));
+                config.Add(Item("Datos del negocio...", Keys.None, () => Abrir(new NegocioForm(), refrescar: true)));
+                config.Add(Item("Usuarios...", Keys.None, () => Abrir(new UsuariosForm())));
                 if (_cfg.Modo == ModoEquipo.Caja)
                 {
-                    config.DropDownItems.Add(Item("Respaldos...", Keys.None, AbrirRespaldos));
-                    config.DropDownItems.Add(Item("Conectar otro equipo...", Keys.None, () => Abrir(new ConectarOtroForm(_cfg))));
+                    config.Add(Item("Respaldos...", Keys.None, AbrirRespaldos));
+                    config.Add(Item("Conectar otro equipo...", Keys.None, () => Abrir(new ConectarOtroForm(_cfg))));
                 }
-                config.DropDownItems.Add(Item("Conexión a la base de datos...", Keys.None, AbrirConfigConexion));
-                config.DropDownItems.Add(new ToolStripSeparator());
+                config.Add(Item("Conexión a la base de datos...", Keys.None, AbrirConfigConexion));
+                config.Add(new ToolStripSeparator());
             }
-            config.DropDownItems.Add(Item("Cambiar mi clave...", Keys.None, () => Abrir(new CambiarClaveForm(u, forzado: false))));
-            config.DropDownItems.Add(Item("Cerrar sesión", Keys.None, () => { CerrarSesionSolicitada = true; Close(); }));
-            config.DropDownItems.Add(Item("Salir", Keys.None, Close));
-            menu.Items.Add(config);
+            config.Add(Item("Colores...", Keys.None, ElegirColores));
+            config.Add(Item("Cambiar mi clave...", Keys.None, () => Abrir(new CambiarClaveForm(u, forzado: false))));
+            config.Add(Item("Salir de Kexi", Keys.None, Close));
+            opciones.Add(Grupo("Configuración", Icono.Ajustes, config));
 
-            MainMenuStrip = menu;
+            var cerrar = Opcion("Cerrar sesión", Icono.Salir, Keys.None, () => { CerrarSesionSolicitada = true; Close(); });
+            cerrar.Dock = DockStyle.Bottom;
+
+            // Dock.Top apila al revés: lo último que se agrega queda arriba
+            menu.Controls.Add(cerrar);
+            for (int i = opciones.Count - 1; i >= 0; i--) { opciones[i].TabIndex = i; menu.Controls.Add(opciones[i]); }
+            cerrar.TabIndex = opciones.Count;
+            menu.Controls.Add(cabecera);
             return menu;
         }
 
-        private static ToolStripMenuItem Item(string texto, Keys atajo, Action accion)
+        /// <summary>Lo que más usan el cajero y el bodeguero, a un clic en el inicio.</summary>
+        private List<Tarjeta> Accesos()
         {
-            var i = new ToolStripMenuItem(texto) { ShortcutKeys = atajo };
+            var r = new List<Tarjeta>();
+            if (Sesion.Usuario.EsAdmin) return r; // el administrador ve el gráfico de ventas
+            void Agregar(string nombre, string detalle, Icono icono, Keys tecla, Action accion)
+            {
+                var t = new Tarjeta("Tecla " + tecla, icono, accion);
+                t.Mostrar(nombre, detalle, Estilo.Primario);
+                r.Add(t);
+            }
+            if (Sesion.Usuario.PuedeVender)
+            {
+                Agregar("Vender", "Abrir el punto de venta", Icono.Carrito, Keys.F2, AbrirVenta);
+                Agregar("Ventas", "Ver ventas y hacer devoluciones", Icono.Lista, Keys.F4, () => Abrir(new VentasForm()));
+            }
+            Agregar("Productos", "Buscar precios y stock", Icono.Producto, Keys.F3, () => Abrir(new ProductosForm()));
+            if (Sesion.Usuario.PuedeEditarCatalogo)
+            {
+                Agregar("Entrada", "Registrar mercadería que llega", Icono.Entrada, Keys.F6, () => Abrir(new InventarioForm(ModoInventario.Entrada)));
+                Agregar("Salida", "Registrar mermas y otras salidas", Icono.Salida, Keys.F8, () => Abrir(new InventarioForm(ModoInventario.Salida)));
+                Agregar("Conteo", "Contar y corregir el stock", Icono.Lista, Keys.F9, () => Abrir(new InventarioForm(ModoInventario.Conteo)));
+            }
+            return r;
+        }
+
+        private BotonMenu Opcion(string texto, Icono icono, Keys atajo, Action accion)
+        {
+            if (atajo != Keys.None) _atajos[atajo] = accion;
+            return new BotonMenu(texto, icono, atajo == Keys.None ? "" : atajo.ToString(), accion);
+        }
+
+        /// <summary>Opción que abre una lista al costado.</summary>
+        private BotonMenu Grupo(string texto, Icono icono, List<ToolStripItem> items)
+        {
+            var lista = new ContextMenuStrip { Font = Estilo.Normal, ShowImageMargin = false };
+            lista.Items.AddRange(items.ToArray());
+            BotonMenu b = null;
+            b = new BotonMenu(texto, icono, "›", () => lista.Show(b, new Point(b.Width, 0)));
+            b.Disposed += (s, e) => lista.Dispose();
+            return b;
+        }
+
+        private ToolStripMenuItem Item(string texto, Keys atajo, Action accion)
+        {
+            var i = new ToolStripMenuItem(texto) { Padding = new Padding(0, Estilo.Px(5), 0, Estilo.Px(5)) };
+            if (atajo != Keys.None)
+            {
+                _atajos[atajo] = accion;
+                i.ShortcutKeyDisplayString = atajo.ToString();
+            }
             i.Click += (s, e) => accion();
             return i;
+        }
+
+        protected override bool ProcessCmdKey(ref Message msg, Keys tecla)
+        {
+            if (!_atajos.TryGetValue(tecla, out var accion)) return base.ProcessCmdKey(ref msg, tecla);
+            accion();
+            return true;
+        }
+
+        private void ElegirColores()
+        {
+            using (var f = new ColoresForm())
+                if (f.ShowDialog(this) != DialogResult.OK) return;
+            ReabrirSolicitado = true;
+            Close();
         }
 
         private void Abrir(Form f, bool refrescar = false)
@@ -142,44 +232,6 @@ namespace Kexi.App
         {
             var sesion = CajaForm.ObtenerParaVender(this);
             if (sesion != null) Abrir(new VentaForm(sesion));
-        }
-
-        private Control CrearCentro()
-        {
-            var panel = new Panel { Dock = DockStyle.Fill };
-            var titulo = new Label
-            {
-                Text = "Kexi", Font = Estilo.Titulo, ForeColor = Estilo.Primario,
-                AutoSize = false, TextAlign = ContentAlignment.BottomCenter, Dock = DockStyle.Top, Height = 200
-            };
-            _lblNegocio.Font = Estilo.Subtitulo;
-            _lblNegocio.ForeColor = Estilo.TextoSuave;
-            _lblNegocio.AutoSize = false;
-            _lblNegocio.TextAlign = ContentAlignment.TopCenter;
-            _lblNegocio.Dock = DockStyle.Top;
-            _lblNegocio.Height = 70;
-
-            _lblStockBajo.Dock = DockStyle.Top;
-            _lblStockBajo.Height = 40;
-            _lblStockBajo.TextAlign = ContentAlignment.MiddleCenter;
-            _lblStockBajo.Font = Estilo.Negrita;
-            _lblStockBajo.LinkColor = Estilo.Error;
-            _lblStockBajo.LinkClicked += (s, e) => Abrir(new ProductosForm(soloStockBajo: true));
-
-            var atajos = new Label
-            {
-                Text = (Sesion.Usuario.PuedeVender ? "F2 = Vender   ·   F4 = Ventas y devoluciones   ·   F11 = Caja   ·   " : "") + (Sesion.Usuario.PuedeEditarCatalogo
-                    ? "F3 = Productos   ·   F6 = Entrada   ·   F7 = Historial   ·   F8 = Salida   ·   F9 = Conteo"
-                    : "F3 = Productos") + (Sesion.Usuario.EsAdmin ? "   ·   F5 = Reportes" : ""),
-                ForeColor = Estilo.TextoSuave, Dock = DockStyle.Top, Height = 30,
-                TextAlign = ContentAlignment.MiddleCenter
-            };
-
-            panel.Controls.Add(atajos);
-            panel.Controls.Add(_lblStockBajo);
-            panel.Controls.Add(_lblNegocio);
-            panel.Controls.Add(titulo);
-            return panel;
         }
 
         private StatusStrip CrearBarraEstado()
@@ -201,7 +253,7 @@ namespace Kexi.App
             try
             {
                 var negocio = ConfigNegocio.Obtener("NEGOCIO_NOMBRE", "Mi Negocio");
-                _lblNegocio.Text = negocio + "\nInventario y Ventas";
+                _lblNegocio.Text = negocio;
                 _conRed = true;
                 _lblConexion.ForeColor = Estilo.Ok;
                 _lblConexion.Text = $"● {_cfg.NombreEquipo} · {modo} · BD en {_cfg.Servidor}";
@@ -215,19 +267,7 @@ namespace Kexi.App
             RefrescarResumen();
         }
 
-        private void RefrescarResumen()
-        {
-            try
-            {
-                int n = ProductoRepo.ContarStockBajo();
-                _lblStockBajo.Text = n == 0 ? "" : $"Atención: {n} producto(s) con stock bajo (clic para ver)";
-                _lblStockBajo.Visible = n > 0;
-            }
-            catch
-            {
-                _lblStockBajo.Visible = false; // sin conexión: lo indica la barra de estado
-            }
-        }
+        private void RefrescarResumen() => _inicio.Actualizar();
 
         /// <summary>Avisa en la barra de abajo si se pierde o vuelve la conexión, sin congelar la ventana.</summary>
         private async void ProbarRed()

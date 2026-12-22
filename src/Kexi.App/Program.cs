@@ -42,6 +42,7 @@ namespace Kexi.App
                     cfg = ConfigEquipo.Cargar();
                 }
 
+                Estilo.Usar(cfg.Colores);
                 if (!Conectar(ref cfg)) return;
                 ConfigEquipo.Actual = cfg;
                 Db.EsperarResultado = ComprobandoForm.Esperar;
@@ -59,8 +60,12 @@ namespace Kexi.App
                         Sesion.Usuario = login.UsuarioIngresado;
                     }
 
-                    var principal = new MainForm(cfg);
-                    Application.Run(principal);
+                    MainForm principal;
+                    do // al cambiar los colores se abre de nuevo, con el mismo usuario
+                    {
+                        principal = new MainForm(cfg);
+                        Application.Run(principal);
+                    } while (principal.ReabrirSolicitado);
                     Sesion.Usuario = null;
                     if (!principal.CerrarSesionSolicitada) return;
                 }

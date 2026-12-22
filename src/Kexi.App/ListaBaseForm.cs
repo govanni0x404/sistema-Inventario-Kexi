@@ -22,7 +22,7 @@ namespace Kexi.App
     /// Ventana de listado reutilizable: buscador, grilla y botones Nuevo / Editar / Activar-Desactivar.
     /// Teclas: escribir = buscar, Enter = editar, Insert o Ctrl+N = nuevo, Supr = activar/desactivar, Esc = cerrar.
     /// </summary>
-    internal abstract class ListaBaseForm<T> : Form where T : class
+    internal abstract class ListaBaseForm<T> : Ventana where T : class
     {
         protected readonly TextBox TxtBuscar = new TextBox { MaxLength = 150 };
         protected readonly CheckBox ChkInactivos = new CheckBox { Text = "Mostrar inactivos", AutoSize = true, Margin = new Padding(12, 6, 3, 3) };

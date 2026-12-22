@@ -65,4 +65,13 @@ namespace Kexi.Core
             }
         }
     }
+
+    /// <summary>Lo vendido en un día; Total ya tiene descontadas las devoluciones.</summary>
+    public class TotalDia
+    {
+        public DateTime Dia { get; set; }
+        public int Ventas { get; set; }
+        public long Devuelto { get; set; }
+        public long Total { get; set; }
+    }
 }

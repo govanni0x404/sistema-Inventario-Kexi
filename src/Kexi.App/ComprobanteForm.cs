@@ -41,7 +41,7 @@ namespace Kexi.App
     }
 
     /// <summary>Vista previa del comprobante: guardar en PDF, imprimir o solo cerrar (Enter o Esc).</summary>
-    internal class ComprobanteForm : Form
+    internal class ComprobanteForm : Ventana
     {
         private const float Zoom = 1.45f;
         private readonly Func<int, Ticket> _armar;

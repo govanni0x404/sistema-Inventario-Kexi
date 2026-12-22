@@ -12,7 +12,7 @@ using Kexi.Data;
 namespace Kexi.App
 {
     /// <summary>Carga productos desde Excel. Muestra lo que va a pasar con cada fila antes de guardar nada.</summary>
-    internal class ImportarForm : Form
+    internal class ImportarForm : Ventana
     {
         private readonly ConfigEquipo _cfg;
         private readonly DataGridView _grilla = Ui.Grilla();

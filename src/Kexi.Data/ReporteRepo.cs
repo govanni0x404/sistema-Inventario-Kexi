@@ -117,6 +117,20 @@ namespace Kexi.Data
             return r;
         }
 
+        /// <summary>Ventas de cada día para el inicio, con las mismas cifras que el reporte "Ventas por día". Incluye los días sin ventas.</summary>
+        public static List<TotalDia> TotalesPorDia(DateTime desde, DateTime hasta)
+        {
+            var porDia = Movimientos(desde, hasta).ToLookup(m => m.Fecha.Date);
+            var r = new List<TotalDia>();
+            for (var d = desde.Date; d <= hasta.Date; d = d.AddDays(1))
+                r.Add(new TotalDia
+                {
+                    Dia = d, Ventas = porDia[d].Where(m => !m.EsNota).Select(m => m.DocumentoId).Distinct().Count(),
+                    Devuelto = -porDia[d].Where(m => m.EsNota).Sum(m => m.Total), Total = porDia[d].Sum(m => m.Total)
+                });
+            return r;
+        }
+
         public static Reporte VentasPorDia(DateTime desde, DateTime hasta)
         {
             var r = Nuevo("Ventas por día", desde, hasta);

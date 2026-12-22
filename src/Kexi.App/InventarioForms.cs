@@ -15,7 +15,7 @@ namespace Kexi.App
     /// Registra movimientos de stock. Con el lector: cada escaneo suma 1 (o las unidades del pack).
     /// Enter dentro de la grilla vuelve al recuadro de escaneo.
     /// </summary>
-    internal class InventarioForm : Form
+    internal class InventarioForm : Ventana
     {
         private const int ColStock = 2, ColCantidad = 3, ColUltima = 4; // última: costo (entrada) o diferencia (conteo)
 
@@ -127,7 +127,7 @@ namespace Kexi.App
                 HeaderText = titulo, FillWeight = peso, ReadOnly = !editable, SortMode = DataGridViewColumnSortMode.NotSortable, MaxInputLength = 20
             };
             if (derecha) c.DefaultCellStyle.Alignment = DataGridViewContentAlignment.MiddleRight;
-            if (editable) c.DefaultCellStyle.BackColor = Color.FromArgb(255, 252, 230); // amarillo suave = se puede escribir
+            if (editable) c.DefaultCellStyle.BackColor = Estilo.Editable; // amarillo suave = se puede escribir
             _grilla.Columns.Add(c);
         }
 
@@ -323,7 +323,7 @@ namespace Kexi.App
     }
 
     // ======================= ELEGIR UN PRODUCTO =======================
-    internal class SelectorProductoForm : Form
+    internal class SelectorProductoForm : Ventana
     {
         private readonly TextBox _txt = new TextBox { MaxLength = 150, Dock = DockStyle.Top };
         private readonly DataGridView _grilla = Ui.Grilla();
@@ -386,7 +386,7 @@ namespace Kexi.App
     }
 
     // ======================= HISTORIAL (KARDEX) =======================
-    internal class KardexForm : Form
+    internal class KardexForm : Ventana
     {
         private readonly Label _lblProducto = new Label { AutoSize = true, Font = Estilo.Negrita, Margin = new Padding(12, 9, 3, 3) };
         private readonly DataGridView _grilla = Ui.Grilla();

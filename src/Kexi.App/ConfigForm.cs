@@ -7,7 +7,7 @@ using Kexi.Data;
 namespace Kexi.App
 {
     /// <summary>Ventana para indicar si este equipo es la Caja principal o un secundario, y dónde está la BD.</summary>
-    internal class ConfigForm : Form
+    internal class ConfigForm : Ventana
     {
         private readonly RadioButton _rbCaja = new RadioButton { Text = "Caja principal (aquí está la base de datos)", AutoSize = true };
         private readonly RadioButton _rbSecundario = new RadioButton { Text = "Equipo secundario (se conecta a la Caja)", AutoSize = true };
@@ -55,9 +55,11 @@ namespace Kexi.App
             _lblEstado.Dock = DockStyle.Fill;
 
             var botones = new FlowLayoutPanel { FlowDirection = FlowDirection.RightToLeft, Dock = DockStyle.Fill, AutoSize = true };
-            var btnGuardar = new Button { Text = "Guardar", Width = 110, Height = 32 };
-            var btnCancelar = new Button { Text = "Cancelar", Width = 110, Height = 32, DialogResult = DialogResult.Cancel };
-            var btnProbar = new Button { Text = "Probar conexión", Width = 140, Height = 32 };
+            var btnGuardar = Ui.Boton("Guardar", 110);
+            var btnCancelar = Ui.Boton("Cancelar", 110);
+            var btnProbar = Ui.Boton("Probar conexión", 140);
+            btnCancelar.DialogResult = DialogResult.Cancel;
+            btnGuardar.Aspecto = Aspecto.Principal;
             botones.Controls.AddRange(new Control[] { btnGuardar, btnCancelar, btnProbar });
             tabla.Controls.Add(botones, 0, 10); tabla.SetColumnSpan(botones, 2);
 
@@ -100,6 +102,7 @@ namespace Kexi.App
             Usuario = _txtUsuario.Text.Trim(),
             Clave = _txtClave.Text,
             AnchoPapel = _original.AnchoPapel,
+            Colores = _original.Colores,
             RespaldoAutomatico = _original.RespaldoAutomatico,
             CarpetaRespaldos = _original.CarpetaRespaldos,
             CarpetaCopia = _original.CarpetaCopia,

@@ -31,7 +31,7 @@ namespace Kexi.App
         protected override bool MismoItem(Categoria a, Categoria b) => a.Id == b.Id;
     }
 
-    internal class CategoriaEditForm : Form
+    internal class CategoriaEditForm : Ventana
     {
         public CategoriaEditForm(Categoria c)
         {
@@ -85,7 +85,7 @@ namespace Kexi.App
         protected override bool MismoItem(Proveedor a, Proveedor b) => a.Id == b.Id;
     }
 
-    internal class ProveedorEditForm : Form
+    internal class ProveedorEditForm : Ventana
     {
         public ProveedorEditForm(Proveedor p)
         {
@@ -154,7 +154,7 @@ namespace Kexi.App
         protected override bool MismoItem(Cliente a, Cliente b) => a.Id == b.Id;
     }
 
-    internal class ClienteEditForm : Form
+    internal class ClienteEditForm : Ventana
     {
         /// <summary>Cliente ya guardado (después de aceptar).</summary>
         public Cliente Guardado { get; private set; }
@@ -199,7 +199,7 @@ namespace Kexi.App
     }
 
     /// <summary>Elegir el cliente de una venta, o crear uno nuevo en el momento.</summary>
-    internal class SelectorClienteForm : Form
+    internal class SelectorClienteForm : Ventana
     {
         private readonly TextBox _txt = new TextBox { MaxLength = 150, Dock = DockStyle.Top };
         private readonly DataGridView _grilla = Ui.Grilla();
@@ -304,7 +304,7 @@ namespace Kexi.App
         protected override string Descripcion(Usuario u) => u.Nombre;
     }
 
-    internal class UsuarioEditForm : Form
+    internal class UsuarioEditForm : Ventana
     {
         public UsuarioEditForm(Usuario u)
         {

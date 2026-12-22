@@ -12,7 +12,7 @@ namespace Kexi.App
     /// Aparece si la red se corta justo al guardar. No deja hacer nada más hasta saber si la operación
     /// quedó guardada: así nadie cobra dos veces la misma venta.
     /// </summary>
-    internal class ComprobandoForm : Form
+    internal class ComprobandoForm : Ventana
     {
         private readonly Func<bool?> _comprobar;
         private bool? _resultado;
@@ -76,7 +76,7 @@ namespace Kexi.App
     }
 
     /// <summary>En la Caja: muestra los datos que hay que escribir en el otro equipo.</summary>
-    internal class ConectarOtroForm : Form
+    internal class ConectarOtroForm : Ventana
     {
         public ConectarOtroForm(ConfigEquipo cfg)
         {

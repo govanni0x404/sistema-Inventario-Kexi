@@ -6,7 +6,7 @@ using Kexi.Data;
 namespace Kexi.App
 {
     /// <summary>Datos del negocio y opciones generales (compartidos por todos los equipos).</summary>
-    internal class NegocioForm : Form
+    internal class NegocioForm : Ventana
     {
         public NegocioForm()
         {

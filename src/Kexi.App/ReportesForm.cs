@@ -13,7 +13,7 @@ namespace Kexi.App
     internal enum TipoReporte { VentasPorDia, ProductosMasVendidos, ValorInventario }
 
     /// <summary>Muestra un reporte, permite ordenarlo con un clic en el título y exportarlo a Excel.</summary>
-    internal class ReportesForm : Form
+    internal class ReportesForm : Ventana
     {
         private readonly ComboBox _cboTipo = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 190, Margin = new Padding(3, 5, 12, 3) };
         private readonly ComboBox _cboPeriodo = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 130, Margin = new Padding(3, 5, 8, 3) };
@@ -155,7 +155,7 @@ namespace Kexi.App
             if (e.RowIndex == _filas.Count)
             {
                 e.CellStyle.Font = Estilo.Negrita;
-                e.CellStyle.BackColor = Color.FromArgb(225, 230, 238);
+                e.CellStyle.BackColor = Estilo.Actual.Suave;
             }
             var v = Fila(e.RowIndex)[e.ColumnIndex];
             if ((v is long l && l < 0) || (v is decimal d && d < 0)) e.CellStyle.ForeColor = Estilo.Error;

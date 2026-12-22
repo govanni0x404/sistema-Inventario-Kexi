@@ -12,7 +12,7 @@ namespace Kexi.App
     /// <summary>
     /// Punto de venta. Escanear = agregar; "3*código" = agregar 3. Todo se puede hacer con el teclado.
     /// </summary>
-    internal class VentaForm : Form
+    internal class VentaForm : Ventana
     {
         private const int ColCantidad = 1, ColDescuento = 3, ColTotal = 4;
         private static readonly Font FuenteTotal = new Font("Segoe UI", 30f, FontStyle.Bold);
@@ -45,9 +45,7 @@ namespace Kexi.App
             // ---- Derecha: total y botones ----
             var derecha = new Panel { Dock = DockStyle.Right, Width = 310, Padding = new Padding(14), BackColor = Color.White };
             var btnCobrar = BotonLateral("COBRAR (F12)", 64);
-            btnCobrar.BackColor = Estilo.Ok;
-            btnCobrar.ForeColor = Color.White;
-            btnCobrar.FlatStyle = FlatStyle.Flat;
+            btnCobrar.Aspecto = Aspecto.Cobrar;
             btnCobrar.Font = new Font("Segoe UI", 15f, FontStyle.Bold);
             var btnDescuento = BotonLateral("Descuento general (F5)", 40);
             var btnCliente = BotonLateral("Cliente (F6)", 40);
@@ -77,13 +75,13 @@ namespace Kexi.App
             _grilla.SelectionMode = DataGridViewSelectionMode.CellSelect;
             _grilla.EditMode = DataGridViewEditMode.EditOnKeystrokeOrF2;
             _grilla.AlternatingRowsDefaultCellStyle.BackColor = Color.Empty; // que se vea el amarillo en todas las filas
-            _grilla.RowTemplate.Height = 34;
+            _grilla.RowTemplate.Height = Estilo.Px(34);
             _grilla.DefaultCellStyle.Font = Estilo.Subtitulo;
             foreach (var (titulo, peso, editable) in new[] { ("Producto", 300f, false), ("Cantidad", 80f, true), ("Precio", 90f, false), ("Descuento", 90f, true), ("Total", 100f, false) })
             {
                 var c = new DataGridViewTextBoxColumn { HeaderText = titulo, FillWeight = peso, ReadOnly = !editable, SortMode = DataGridViewColumnSortMode.NotSortable, MaxInputLength = 20 };
                 if (titulo != "Producto") c.DefaultCellStyle.Alignment = DataGridViewContentAlignment.MiddleRight;
-                if (editable) c.DefaultCellStyle.BackColor = Color.FromArgb(255, 252, 230);
+                if (editable) c.DefaultCellStyle.BackColor = Estilo.Editable;
                 _grilla.Columns.Add(c);
             }
             var centro = new Panel { Dock = DockStyle.Fill, Padding = new Padding(12, 0, 12, 0) };
@@ -108,8 +106,8 @@ namespace Kexi.App
             Refrescar();
         }
 
-        private static Button BotonLateral(string texto, int alto) =>
-            new Button { Text = texto, Dock = DockStyle.Top, Height = alto, TabStop = false };
+        private static BotonKexi BotonLateral(string texto, int alto) =>
+            new BotonKexi(texto, alto > 50 ? 22 : 16) { Dock = DockStyle.Top, Height = alto, TabStop = false };
 
         private IEnumerable<LineaVenta> Lineas => _grilla.Rows.Cast<DataGridViewRow>().Select(r => (LineaVenta)r.Tag);
 
@@ -270,7 +268,7 @@ namespace Kexi.App
             _grilla.EndEdit();
             if (_grilla.Rows.Count == 0) { Avisar("Primero agregue productos.", true); return; }
             long subtotal = Lineas.Sum(l => l.Total);
-            using (var f = new Form())
+            using (var f = new Ventana())
             {
                 Ui.EstiloDialogo(f, "Descuento general", 420, 170);
                 var t = Ui.Tabla(120);
@@ -396,7 +394,7 @@ namespace Kexi.App
     }
 
     /// <summary>Cobro con uno o varios medios de pago. Calcula el redondeo del efectivo y el vuelto.</summary>
-    internal class CobroForm : Form
+    internal class CobroForm : Ventana
     {
         private readonly Venta _venta;
         private readonly long _total;

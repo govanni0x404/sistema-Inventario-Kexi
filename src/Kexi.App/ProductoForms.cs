@@ -102,7 +102,7 @@ namespace Kexi.App
     }
 
     // ======================= FICHA DE PRODUCTO =======================
-    internal class ProductoEditForm : Form
+    internal class ProductoEditForm : Ventana
     {
         private readonly Producto _p;
         private readonly TextBox _txtCodigoBarras = Ui.Texto(30);

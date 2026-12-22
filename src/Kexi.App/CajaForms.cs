@@ -7,7 +7,7 @@ using Kexi.Data;
 namespace Kexi.App
 {
     /// <summary>Pide un monto en pesos y, si se quiere, un motivo.</summary>
-    internal class MontoForm : Form
+    internal class MontoForm : Ventana
     {
         private readonly TextBox _txtMonto = Ui.TextoPesos();
         private readonly TextBox _txtMotivo = Ui.Texto(200);
@@ -40,7 +40,7 @@ namespace Kexi.App
     }
 
     /// <summary>Estado de la caja de este equipo: abrir, ingresos, retiros y cierre con arqueo.</summary>
-    internal class CajaForm : Form
+    internal class CajaForm : Ventana
     {
         private readonly Label _lblEstado = new Label { AutoSize = true, Font = Estilo.Negrita };
         private readonly Label _lblNombres = new Label { AutoSize = true };
@@ -146,7 +146,7 @@ namespace Kexi.App
     }
 
     /// <summary>Cierre: se escribe el efectivo contado y muestra si falta o sobra.</summary>
-    internal class CierreCajaForm : Form
+    internal class CierreCajaForm : Ventana
     {
         public CierreCajaForm(SesionCaja sesion)
         {
