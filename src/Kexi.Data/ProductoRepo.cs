@@ -97,16 +97,35 @@ namespace Kexi.Data
 
         public static Producto Obtener(int id)
         {
-            using (var cn = Db.Abrir())
-            {
-                var p = cn.QueryFirstOrDefault<Producto>(string.Format(Select, "") + "WHERE p.ID = @id", new { id });
-                if (p != null)
-                    p.Codigos = cn.Query<ProductoCodigo>(
-                        "SELECT ID, PRODUCTO_ID, CODIGO_BARRAS, FACTOR, PRECIO_PACK, DESCRIPCION FROM PRODUCTO_CODIGOS " +
-                        "WHERE PRODUCTO_ID = @id AND NOT ES_PRINCIPAL ORDER BY FACTOR, ID", new { id }).ToList();
-                return p;
-            }
+            using (var cn = Db.Abrir()) return Completo(cn, null, id);
         }
+
+        private static Producto Completo(IDbConnection cn, IDbTransaction tx, int id)
+        {
+            var p = cn.QueryFirstOrDefault<Producto>(string.Format(Select, "") + "WHERE p.ID = @id", new { id }, tx);
+            if (p != null)
+                p.Codigos = cn.Query<ProductoCodigo>(
+                    "SELECT ID, PRODUCTO_ID, CODIGO_BARRAS, FACTOR, PRECIO_PACK, DESCRIPCION FROM PRODUCTO_CODIGOS " +
+                    "WHERE PRODUCTO_ID = @id AND NOT ES_PRINCIPAL ORDER BY FACTOR, ID", new { id }, tx).ToList();
+            return p;
+        }
+
+        internal static Cambios Comparar(Producto a, Producto b)
+        {
+            string SiNo(bool x) => x ? "Sí" : "No";
+            return new Cambios
+            {
+                { "Nombre", a.Nombre, b.Nombre }, { "Código de barras", a.CodigoBarras, b.CodigoBarras },
+                { "Precio", Clp.Formatear(a.PrecioVenta), Clp.Formatear(b.PrecioVenta) }, { "Costo", Clp.Formatear(a.Costo), Clp.Formatear(b.Costo) },
+                { "Categoría", a.CategoriaNombre, b.CategoriaNombre }, { "Proveedor", a.ProveedorNombre, b.ProveedorNombre },
+                { "Se vende", a.EsPeso ? "Por kilo" : "Por unidad", b.EsPeso ? "Por kilo" : "Por unidad" }, { "Afecto a IVA", SiNo(a.AfectoIva), SiNo(b.AfectoIva) },
+                { "Stock mínimo", a.StockMinimo.ToString("0.###"), b.StockMinimo.ToString("0.###") }, { "Botón de venta", SiNo(a.BotonVenta), SiNo(b.BotonVenta) },
+                { "Packs", TextoPacks(a), TextoPacks(b) }
+            };
+        }
+
+        private static string TextoPacks(Producto p) => string.Join(", ", (p.Codigos ?? new List<ProductoCodigo>()).OrderBy(c => c.CodigoBarras, StringComparer.Ordinal)
+            .Select(c => $"{c.CodigoBarras} x{c.Factor:0.###}" + (c.PrecioPack.HasValue ? " a " + Clp.Formatear(c.PrecioPack.Value) : "")));
 
         public static void Guardar(Producto p)
         {
@@ -129,6 +148,11 @@ namespace Kexi.Data
                         if (otro != null)
                             throw new ValidacionException($"El código de barras {codigo} ya pertenece a \"{otro}\".");
                     }
+
+                    var antes = p.Id == 0 ? null : Completo(cn, tx, p.Id);
+                    if (p.Id != 0 && antes == null) throw new ValidacionException("El producto ya no existe.");
+                    if ((antes == null ? p.PrecioVenta > 0 : antes.PrecioVenta != p.PrecioVenta || TextoPacks(antes) != TextoPacks(p)) && Sesion.Usuario != null)
+                        AuditoriaRepo.Exigir(cn, tx, Sesion.Usuario.Id, Permisos.Precio, "Su usuario no tiene permiso para poner ni cambiar precios.");
 
                     if (p.Id == 0)
                     {
@@ -158,6 +182,9 @@ namespace Kexi.Data
                             "INSERT INTO PRODUCTO_CODIGOS (PRODUCTO_ID, CODIGO_BARRAS, FACTOR, PRECIO_PACK, DESCRIPCION) " +
                             "VALUES (@ProductoId, @CodigoBarras, @Factor, @PrecioPack, @Descripcion) RETURNING ID", c, tx);
                     }
+                    var cambios = antes == null ? null : Comparar(antes, Completo(cn, tx, p.Id));
+                    if (antes == null) AuditoriaRepo.Registrar(cn, tx, "PRODUCTO_NUEVO", p.Id, p.Nombre, new Cambios { { "Precio", null, Clp.Formatear(p.PrecioVenta) } });
+                    else if (cambios.Count > 0) AuditoriaRepo.Registrar(cn, tx, "PRODUCTO_EDITA", p.Id, p.Nombre, cambios);
                 });
                 guardado = true;
             }
@@ -204,8 +231,12 @@ namespace Kexi.Data
 
         public static void CambiarActivo(int id, bool activo)
         {
-            using (var cn = Db.Abrir())
-                cn.Execute("UPDATE PRODUCTOS SET ACTIVO = @a, ACTUALIZADO_EN = CURRENT_TIMESTAMP WHERE ID = @id", new { a = activo, id });
+            Db.EnTransaccion((cn, tx) =>
+            {
+                if (cn.Execute("UPDATE PRODUCTOS SET ACTIVO = @a, ACTUALIZADO_EN = CURRENT_TIMESTAMP WHERE ID = @id AND ACTIVO <> @a", new { a = activo, id }, tx) == 0) return;
+                var nombre = cn.QueryFirstOrDefault<string>("SELECT NOMBRE FROM PRODUCTOS WHERE ID = @id", new { id }, tx);
+                AuditoriaRepo.Registrar(cn, tx, activo ? "PRODUCTO_ACTIVA" : "PRODUCTO_DESACTIVA", id, nombre);
+            });
         }
 
         private static void Validar(Producto p)

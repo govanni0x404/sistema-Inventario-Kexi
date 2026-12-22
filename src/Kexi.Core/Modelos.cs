@@ -35,6 +35,11 @@ namespace Kexi.Core
         public bool Activo { get; set; } = true;
         public DateTime CreadoEn { get; set; }
 
+        /// <summary>Permisos que tiene hoy: los de su rol más sus excepciones. null = al guardar no se tocan.</summary>
+        public HashSet<string> Permisos { get; set; }
+        /// <param name="permiso">Uno de la clase Permisos.</param>
+        public bool Puede(string permiso) => EsAdmin || (Permisos?.Contains(permiso) ?? false);
+
         public bool EsAdmin => Rol == Roles.Admin;
         public bool PuedeVender => Rol == Roles.Admin || Rol == Roles.Cajero;
         /// <summary>Puede crear y editar productos, categorías y proveedores.</summary>

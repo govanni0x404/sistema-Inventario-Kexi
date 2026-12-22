@@ -74,6 +74,7 @@ namespace Kexi.App
             if (!Ui.Intentar(this, () => u = UsuarioRepo.Login(_txtUsuario.Text, _txtClave.Text))) return;
             if (u == null)
             {
+                AuditoriaRepo.Anotar("ENTRADA_FALLIDA", _txtUsuario.Text.Trim());
                 _lblError.Text = "Usuario o clave incorrectos.";
                 _txtClave.SelectAll();
                 _txtClave.Focus();
@@ -88,6 +89,7 @@ namespace Kexi.App
                 u.DebeCambiarClave = false;
             }
 
+            AuditoriaRepo.Anotar("ENTRADA", null, u.Id);
             UsuarioIngresado = u;
             DialogResult = DialogResult.OK;
             Close();

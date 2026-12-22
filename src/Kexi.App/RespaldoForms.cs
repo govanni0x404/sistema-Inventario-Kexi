@@ -162,6 +162,7 @@ namespace Kexi.App
                 }
                 Refrescar();
                 if (!ok) return;
+                AuditoriaRepo.Anotar("RESTAURACION", $"Al {info.Fecha:dd-MM-yyyy HH:mm}. Lo hizo {Sesion.Usuario.Nombre}");
                 Ui.Info(this, $"Datos restaurados al {info.Fecha:dd-MM-yyyy HH:mm}.\n\nLo que había antes quedó guardado en:\n{Path.GetFileName(seguridad)}\n\nAhora debe iniciar sesión de nuevo.");
                 Restaurado = true;
                 Close();

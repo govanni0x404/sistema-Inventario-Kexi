@@ -72,18 +72,13 @@ namespace Kexi.App
             {
                 if (nombre.Text.Trim().Length == 0) { Ui.Aviso(this, "Ingrese el nombre del negocio."); return; }
                 if (rut.Text.Trim().Length > 0 && !Rut.EsValido(rut.Text)) { Ui.Aviso(this, "El RUT del negocio no es válido."); return; }
-                if (Ui.Intentar(this, () =>
+                if (Ui.Intentar(this, () => ConfigNegocio.Guardar(new[]
                 {
-                    ConfigNegocio.Guardar("NEGOCIO_NOMBRE", nombre.Text.Trim());
-                    ConfigNegocio.Guardar("NEGOCIO_RUT", rut.Text.Trim().Length > 0 ? Rut.Formatear(rut.Text) : "");
-                    ConfigNegocio.Guardar("NEGOCIO_GIRO", giro.Text.Trim());
-                    ConfigNegocio.Guardar("NEGOCIO_DIRECCION", direccion.Text.Trim());
-                    ConfigNegocio.Guardar("NEGOCIO_TELEFONO", telefono.Text.Trim());
-                    ConfigNegocio.Guardar("IVA_PORCENTAJE", ((int)iva.Value).ToString(CultureInfo.InvariantCulture));
-                    ConfigNegocio.Guardar("PERMITIR_VENTA_SIN_STOCK", sinStock.SelectedIndex == 1 ? "SI" : "NO");
-                    ConfigNegocio.Guardar("MENSAJE_PIE_COMPROBANTE", pie.Text.Trim());
-                    if (logoCambiado) LogoRepo.Guardar(logo);
-                }))
+                    ("NEGOCIO_NOMBRE", "Nombre", nombre.Text.Trim()), ("NEGOCIO_RUT", "RUT", rut.Text.Trim().Length > 0 ? Rut.Formatear(rut.Text) : ""),
+                    ("NEGOCIO_GIRO", "Giro", giro.Text.Trim()), ("NEGOCIO_DIRECCION", "Dirección", direccion.Text.Trim()), ("NEGOCIO_TELEFONO", "Teléfono", telefono.Text.Trim()),
+                    ("IVA_PORCENTAJE", "IVA %", ((int)iva.Value).ToString(CultureInfo.InvariantCulture)),
+                    ("PERMITIR_VENTA_SIN_STOCK", "Vender sin stock", sinStock.SelectedIndex == 1 ? "SI" : "NO"), ("MENSAJE_PIE_COMPROBANTE", "Mensaje al pie", pie.Text.Trim())
+                }, logo, logoCambiado)))
                 {
                     DialogResult = DialogResult.OK;
                     Close();

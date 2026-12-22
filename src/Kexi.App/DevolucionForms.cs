@@ -278,8 +278,8 @@ namespace Kexi.App
             }
 
             var autoriza = Sesion.Usuario;
-            if (!autoriza.EsAdmin)
-                using (var f = new AutorizarForm())
+            if (!autoriza.Puede(Permisos.Devolucion))
+                using (var f = new AutorizarForm(Permisos.Devolucion, "Las devoluciones las debe autorizar un administrador."))
                 {
                     if (f.ShowDialog(this) != DialogResult.OK) return;
                     autoriza = f.Autoriza;
@@ -298,18 +298,18 @@ namespace Kexi.App
         }
     }
 
-    /// <summary>Un administrador escribe su clave para autorizar, sin cerrar la sesión del cajero.</summary>
+    /// <summary>Un administrador, o alguien con ese permiso, escribe su clave para autorizar, sin cerrar la sesión del cajero.</summary>
     internal class AutorizarForm : Ventana
     {
         public Usuario Autoriza { get; private set; }
 
-        public AutorizarForm()
+        public AutorizarForm(string permiso, string texto)
         {
-            Ui.EstiloDialogo(this, "Autorización de un administrador", 440, 200);
+            Ui.EstiloDialogo(this, "Se necesita autorización", 440, 200);
             var t = Ui.Tabla(130);
-            var usuario = Ui.Campo(t, "Administrador:", Ui.Texto(40));
+            var usuario = Ui.Campo(t, "Quién autoriza:", Ui.Texto(40));
             var clave = Ui.Campo(t, "Clave:", new TextBox { MaxLength = 100, UseSystemPasswordChar = true });
-            Ui.Completo(t, new Label { Text = "Las devoluciones las debe autorizar un administrador.", ForeColor = Estilo.TextoSuave, AutoSize = true });
+            Ui.Completo(t, new Label { Text = texto, ForeColor = Estilo.TextoSuave, AutoSize = true });
             var btnOk = Ui.Boton("Autorizar");
             var btnCancelar = Ui.Boton("Cancelar");
             btnCancelar.DialogResult = DialogResult.Cancel;
@@ -321,9 +321,9 @@ namespace Kexi.App
             {
                 Usuario u = null;
                 if (!Ui.Intentar(this, () => u = UsuarioRepo.Login(usuario.Text, clave.Text))) return;
-                if (u == null || !u.EsAdmin)
+                if (u == null || !u.Puede(permiso))
                 {
-                    Ui.Aviso(this, "Usuario o clave incorrectos, o no es administrador.");
+                    Ui.Aviso(this, "Usuario o clave incorrectos, o no tiene ese permiso.");
                     clave.SelectAll();
                     clave.Focus();
                     return;

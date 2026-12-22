@@ -33,6 +33,7 @@ namespace Kexi.Data
                 var tipo = cn.QueryFirstOrDefault<TipoInventario>(
                     "SELECT CODIGO, NOMBRE, SIGNO FROM TIPOS_INVENTARIO WHERE CODIGO = @t", new { t = doc.Tipo ?? "" }, tx);
                 if (tipo == null) throw new ValidacionException("Seleccione el tipo de movimiento.");
+                if (tipo.Signo == 0) AuditoriaRepo.Exigir(cn, tx, usuarioId, Permisos.Ajuste, "Su usuario no tiene permiso para corregir el stock con un conteo.");
                 if (!tipo.UsaProveedor) { doc.ProveedorId = null; doc.NumeroDocumento = null; }
 
                 var cambios = new List<(LineaInventario linea, decimal cantidad)>();
@@ -58,9 +59,9 @@ namespace Kexi.Data
                     throw new ValidacionException("Lo contado es igual al stock del sistema: no hay nada que ajustar.");
 
                 doc.Id = cn.ExecuteScalar<int>(
-                    "INSERT INTO INVENTARIO_DOCUMENTOS (TIPO, USUARIO_ID, PROVEEDOR_ID, NUMERO_DOCUMENTO, OBSERVACION) " +
-                    "VALUES (@Tipo, @usuarioId, @ProveedorId, @NumeroDocumento, @Observacion) RETURNING ID",
-                    new { doc.Tipo, usuarioId, doc.ProveedorId, doc.NumeroDocumento, doc.Observacion }, tx);
+                    "INSERT INTO INVENTARIO_DOCUMENTOS (TIPO, USUARIO_ID, PROVEEDOR_ID, NUMERO_DOCUMENTO, OBSERVACION, EQUIPO_ID) " +
+                    "VALUES (@Tipo, @usuarioId, @ProveedorId, @NumeroDocumento, @Observacion, @equipo) RETURNING ID",
+                    new { doc.Tipo, usuarioId, doc.ProveedorId, doc.NumeroDocumento, doc.Observacion, equipo = AuditoriaRepo.EquipoId(cn, tx) }, tx);
 
                 foreach (var (l, cantidad) in cambios)
                 {

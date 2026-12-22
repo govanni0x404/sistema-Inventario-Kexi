@@ -309,7 +309,7 @@ namespace Kexi.App
         public UsuarioEditForm(Usuario u)
         {
             bool nuevo = u.Id == 0;
-            Ui.EstiloDialogo(this, nuevo ? "Nuevo usuario" : "Editar usuario", 480, 320);
+            Ui.EstiloDialogo(this, nuevo ? "Nuevo usuario" : "Editar usuario", 480, 540);
             var t = Ui.Tabla(130);
             var usuario = Ui.Campo(t, "Usuario:", Ui.Texto(40));
             var nombre = Ui.Campo(t, "Nombre:", Ui.Texto(100));
@@ -318,11 +318,31 @@ namespace Kexi.App
             if (!nuevo) Ui.Completo(t, new Label { Text = "Deje la clave en blanco para no cambiarla.", ForeColor = Estilo.TextoSuave, AutoSize = true });
             var debeCambiar = Ui.Completo(t, new CheckBox { Text = "Pedir que cambie la clave al entrar", AutoSize = true });
 
+            Ui.Completo(t, new Label { Text = "Qué puede hacer:", Font = Estilo.Negrita, AutoSize = true, Margin = new Padding(3, 10, 3, 2) });
+            var casillas = new Dictionary<string, CheckBox>();
+            System.Linq.ILookup<string, string> porRol = null;
+            Ui.Intentar(this, () =>
+            {
+                foreach (var p in UsuarioRepo.ListarPermisos(out porRol))
+                    casillas[p.Codigo] = Ui.Completo(t, new CheckBox { Text = p.Nombre, AutoSize = true, Margin = new Padding(16, 1, 3, 1) });
+            });
+            void Marcar(System.Func<string, bool> tiene)
+            {
+                bool admin = rol.SelectedIndex >= 0 && Roles.Todos[rol.SelectedIndex] == Roles.Admin; // el administrador siempre puede todo
+                foreach (var c in casillas) { c.Value.Enabled = !admin; c.Value.Checked = admin || tiene(c.Key); }
+            }
+
             foreach (var r in Roles.Todos) rol.Items.Add(Roles.Nombre(r));
             usuario.Text = u.NombreUsuario;
             nombre.Text = u.Nombre;
             rol.SelectedIndex = System.Array.IndexOf(Roles.Todos, u.Rol);
             debeCambiar.Checked = u.DebeCambiarClave;
+            if (porRol != null)
+            {
+                Marcar(p => nuevo ? System.Linq.Enumerable.Contains(porRol[u.Rol], p) : u.Puede(p));
+                // Al cambiar el rol se proponen los permisos normales de ese rol
+                rol.SelectedIndexChanged += (s, e) => Marcar(p => System.Linq.Enumerable.Contains(porRol[Roles.Todos[rol.SelectedIndex]], p));
+            }
 
             var btnGuardar = Ui.Boton("Guardar");
             var btnCancelar = Ui.Boton("Cancelar");
@@ -337,7 +357,8 @@ namespace Kexi.App
                 {
                     Id = u.Id, NombreUsuario = usuario.Text, Nombre = nombre.Text,
                     Rol = rol.SelectedIndex >= 0 ? Roles.Todos[rol.SelectedIndex] : null,
-                    DebeCambiarClave = debeCambiar.Checked, Activo = u.Activo
+                    DebeCambiarClave = debeCambiar.Checked, Activo = u.Activo,
+                    Permisos = porRol == null ? null : new HashSet<string>(System.Linq.Enumerable.Select(System.Linq.Enumerable.Where(casillas, c => c.Value.Checked), c => c.Key))
                 };
                 if (!nuevo && copia.Id == Sesion.Usuario.Id && copia.Rol != Roles.Admin &&
                     !Ui.Confirmar(this, "Está quitando el rol de Administrador a su propio usuario. ¿Continuar?"))

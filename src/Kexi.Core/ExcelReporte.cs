@@ -12,7 +12,7 @@ namespace Kexi.Core
     public static class ExcelReporte
     {
         // Posición de cada formato en styles.xml; el mismo en negrita (fila de totales) está 6 más adelante
-        private const int EstiloTitulo = 13, EstiloEncabezado = 14, Negrita = 6;
+        private const int EstiloTitulo = 15, EstiloEncabezado = 16, Negrita = 7;
 
         public static void Guardar(Reporte r, string ruta)
         {
@@ -67,8 +67,8 @@ namespace Kexi.Core
 
         private static string Estilos()
         {
-            // Formatos 1 a 6, en el orden de TipoColumna: texto, fecha, entero, cantidad, pesos, porcentaje
-            int[] formatos = { 49, 164, 3, 165, 166, 167 };
+            // Formatos 1 a 7, en el orden de TipoColumna: texto, fecha, entero, cantidad, pesos, porcentaje, fecha y hora
+            int[] formatos = { 49, 164, 3, 165, 166, 167, 168 };
             var xf = new StringBuilder("<xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\" xfId=\"0\"/>");
             foreach (var fuente in new[] { 0, 1 })
                 foreach (var f in formatos)
@@ -76,14 +76,14 @@ namespace Kexi.Core
             xf.Append("<xf numFmtId=\"0\" fontId=\"2\" fillId=\"0\" borderId=\"0\" xfId=\"0\" applyFont=\"1\"/>");
             xf.Append("<xf numFmtId=\"0\" fontId=\"1\" fillId=\"2\" borderId=\"0\" xfId=\"0\" applyFont=\"1\" applyFill=\"1\"/>");
             return "<styleSheet xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\">" +
-                "<numFmts count=\"4\"><numFmt numFmtId=\"164\" formatCode=\"dd\\-mm\\-yyyy\"/><numFmt numFmtId=\"165\" formatCode=\"#,##0.000\"/>" +
+                "<numFmts count=\"5\"><numFmt numFmtId=\"168\" formatCode=\"dd\\-mm\\-yyyy\\ hh:mm\"/><numFmt numFmtId=\"164\" formatCode=\"dd\\-mm\\-yyyy\"/><numFmt numFmtId=\"165\" formatCode=\"#,##0.000\"/>" +
                 "<numFmt numFmtId=\"166\" formatCode=\"&quot;$&quot;#,##0;\\-&quot;$&quot;#,##0\"/><numFmt numFmtId=\"167\" formatCode=\"0.0%\"/></numFmts>" +
                 "<fonts count=\"3\"><font><sz val=\"11\"/><name val=\"Calibri\"/></font><font><b/><sz val=\"11\"/><name val=\"Calibri\"/></font>" +
                 "<font><b/><sz val=\"15\"/><name val=\"Calibri\"/></font></fonts>" +
                 "<fills count=\"3\"><fill><patternFill patternType=\"none\"/></fill><fill><patternFill patternType=\"gray125\"/></fill>" +
                 "<fill><patternFill patternType=\"solid\"><fgColor rgb=\"FFE1E6EE\"/></patternFill></fill></fills>" +
                 "<borders count=\"1\"><border/></borders><cellStyleXfs count=\"1\"><xf/></cellStyleXfs>" +
-                $"<cellXfs count=\"15\">{xf}</cellXfs></styleSheet>";
+                $"<cellXfs count=\"17\">{xf}</cellXfs></styleSheet>";
         }
 
         private static string Hoja(Reporte r)

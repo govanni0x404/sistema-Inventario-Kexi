@@ -74,6 +74,7 @@ namespace Kexi.Data
             if (motivo.Length > 200) throw new ValidacionException("El motivo no puede superar 200 caracteres.");
             Db.EnTransaccion((cn, tx) =>
             {
+                AuditoriaRepo.Exigir(cn, tx, usuarioId, Permisos.MovimientoCaja, "Su usuario no tiene permiso para ingresar ni retirar efectivo.");
                 BloquearAbierta(cn, tx, sesionId);
                 if (!esIngreso)
                 {

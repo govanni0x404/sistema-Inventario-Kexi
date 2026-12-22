@@ -113,6 +113,11 @@ namespace Kexi.Data
             var observacion = "Importado de " + archivo;
             if (observacion.Length > 300) observacion = observacion.Substring(0, 300);
 
+            Db.EnTransaccion((cn, tx) =>
+            {
+                AuditoriaRepo.Exigir(cn, tx, usuarioId, Permisos.Precio, "Su usuario no tiene permiso para poner ni cambiar precios.");
+                AuditoriaRepo.Registrar(cn, tx, "IMPORTACION", null, $"{archivo}: {pendientes.Count(f => f.Estado == EstadoImportacion.Nuevo):N0} nuevos y {pendientes.Count(f => f.Estado == EstadoImportacion.Actualiza):N0} por actualizar", null, usuarioId);
+            });
             CrearCategoriasYProveedores(pendientes);
             Dictionary<string, int> categorias, proveedores;
             using (var cn = Db.Abrir())
@@ -143,6 +148,7 @@ namespace Kexi.Data
                 int? proveedor = f.Proveedor == null ? (int?)null : proveedores[Clave(f.Proveedor)];
                 if (f.ProductoId is int id)
                 {
+                    var antes = cn.QueryFirstOrDefault<Producto>(string.Format(ProductoRepo.Select, "") + "WHERE p.ID = @id", new { id }, tx);
                     // Una celda vacía (null) conserva lo que ya tenía el producto
                     int n = cn.Execute(
                         "UPDATE PRODUCTOS SET NOMBRE = COALESCE(CAST(@Nombre AS VARCHAR(150)), NOMBRE), CATEGORIA_ID = COALESCE(CAST(@categoria AS INTEGER), CATEGORIA_ID), " +
@@ -152,6 +158,8 @@ namespace Kexi.Data
                         "ACTUALIZADO_EN = CURRENT_TIMESTAMP WHERE ID = @id",
                         new { f.Nombre, categoria, proveedor, f.TipoVenta, f.Costo, f.PrecioVenta, f.AfectoIva, f.StockMinimo, id }, tx);
                     if (n == 0) throw new ValidacionException($"El producto de la fila {f.Fila} ya no existe.");
+                    var cambios = ProductoRepo.Comparar(antes, cn.QueryFirst<Producto>(string.Format(ProductoRepo.Select, "") + "WHERE p.ID = @id", new { id }, tx));
+                    if (cambios.Count > 0) AuditoriaRepo.Registrar(cn, tx, "PRODUCTO_EDITA", id, antes.Nombre, cambios, usuarioId);
                     continue;
                 }
 
@@ -165,8 +173,8 @@ namespace Kexi.Data
                 if (stock <= 0) continue;
                 // El stock queda explicado en el kardex, como cualquier otro movimiento
                 if (documento == 0)
-                    documento = cn.ExecuteScalar<int>("INSERT INTO INVENTARIO_DOCUMENTOS (TIPO, USUARIO_ID, OBSERVACION) VALUES (@tipo, @usuarioId, @observacion) RETURNING ID",
-                        new { tipo = TipoInventario.Inicial, usuarioId, observacion }, tx);
+                    documento = cn.ExecuteScalar<int>("INSERT INTO INVENTARIO_DOCUMENTOS (TIPO, USUARIO_ID, OBSERVACION, EQUIPO_ID) VALUES (@tipo, @usuarioId, @observacion, @equipo) RETURNING ID",
+                        new { tipo = TipoInventario.Inicial, usuarioId, observacion, equipo = AuditoriaRepo.EquipoId(cn, tx) }, tx);
                 cn.Execute("INSERT INTO INVENTARIO_DETALLE (DOCUMENTO_ID, PRODUCTO_ID, CANTIDAD, COSTO_UNITARIO) VALUES (@documento, @nuevo, @stock, @costo)",
                     new { documento, nuevo, stock, costo = f.Costo > 0 ? f.Costo : null }, tx);
             }

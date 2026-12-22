@@ -95,7 +95,8 @@ namespace Kexi.App
                 return;
             }
             bool puede = _sesion.UsuarioId == Sesion.Usuario.Id || Sesion.Usuario.EsAdmin;
-            _btnIngreso.Enabled = _btnRetiro.Enabled = _btnCerrar.Enabled = puede;
+            _btnCerrar.Enabled = puede;
+            _btnIngreso.Enabled = _btnRetiro.Enabled = puede && Sesion.Usuario.Puede(Permisos.MovimientoCaja);
             _lblEstado.Text = $"Abierta por {_sesion.UsuarioNombre} el {_sesion.AbiertaEn:dd-MM-yyyy} a las {_sesion.AbiertaEn:HH:mm}";
             _lblEstado.ForeColor = Estilo.Ok;
             _lblNombres.Text = $"Ventas ({r.CantidadVentas})\n   Efectivo\n   Débito\n   Crédito\n   Transferencia\n\n" +

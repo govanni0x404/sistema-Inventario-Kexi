@@ -1,4 +1,5 @@
 using System;
+using System.Data;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
@@ -24,9 +25,13 @@ namespace Kexi.Data
         /// <param name="png">null = quitar el logo.</param>
         public static void Guardar(byte[] png)
         {
-            using (var cn = Db.Abrir())
-                if (png == null) cn.Execute("DELETE FROM IMAGENES WHERE CLAVE = 'LOGO'");
-                else cn.Execute("UPDATE OR INSERT INTO IMAGENES (CLAVE, DATOS) VALUES ('LOGO', @png) MATCHING (CLAVE)", new { png });
+            using (var cn = Db.Abrir()) Guardar(cn, null, png);
+        }
+
+        internal static void Guardar(IDbConnection cn, IDbTransaction tx, byte[] png)
+        {
+            if (png == null) cn.Execute("DELETE FROM IMAGENES WHERE CLAVE = 'LOGO'", transaction: tx);
+            else cn.Execute("UPDATE OR INSERT INTO IMAGENES (CLAVE, DATOS) VALUES ('LOGO', @png) MATCHING (CLAVE)", new { png }, tx);
         }
 
         /// <summary>Lee una imagen del disco y la deja del tamaño que se usa, para que abrir y vender siga siendo rápido.</summary>

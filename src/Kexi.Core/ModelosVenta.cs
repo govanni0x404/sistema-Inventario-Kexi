@@ -61,6 +61,8 @@ namespace Kexi.Core
         public string EquipoNombre { get; set; }
         /// <summary>Descuento general, además de los descuentos por línea.</summary>
         public long Descuento { get; set; }
+        /// <summary>Quién autorizó los descuentos, si el cajero no tiene ese permiso.</summary>
+        public int? DescuentoAutorizaId { get; set; }
         public decimal IvaPorcentaje { get; set; }
         public List<LineaVenta> Lineas { get; set; } = new List<LineaVenta>();
         public List<PagoVenta> Pagos { get; set; } = new List<PagoVenta>();

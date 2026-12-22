@@ -4,7 +4,7 @@ using System.Linq;
 
 namespace Kexi.Core
 {
-    public enum TipoColumna { Texto, Fecha, Entero, Cantidad, Pesos, Porcentaje }
+    public enum TipoColumna { Texto, Fecha, Entero, Cantidad, Pesos, Porcentaje, FechaHora }
 
     public class ColumnaReporte
     {

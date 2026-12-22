@@ -99,29 +99,41 @@ namespace Kexi.App
             if (u.PuedeEditarCatalogo)
             {
                 productos.Add(new ToolStripSeparator());
-                productos.Add(Item("Importar desde Excel...", Keys.None, () => Abrir(new ImportarForm(_cfg))));
+                if (u.Puede(Permisos.Precio)) productos.Add(Item("Importar desde Excel...", Keys.None, () => Abrir(new ImportarForm(_cfg))));
                 productos.Add(Item("Exportar a Excel...", Keys.None, () => ImportarForm.Exportar(this)));
             }
             opciones.Add(Grupo("Productos", Icono.Producto, productos));
 
+            var inventario = new List<ToolStripItem>();
             if (u.PuedeEditarCatalogo)
-                opciones.Add(Grupo("Inventario", Icono.Bodega, new List<ToolStripItem>
-                {
-                    Item("Entrada de mercadería", Keys.F6, () => Abrir(new InventarioForm(ModoInventario.Entrada))),
-                    Item("Salida o merma", Keys.F8, () => Abrir(new InventarioForm(ModoInventario.Salida))),
-                    Item("Conteo y ajuste", Keys.F9, () => Abrir(new InventarioForm(ModoInventario.Conteo))),
-                    new ToolStripSeparator(),
-                    Item("Historial de un producto", Keys.F7, () => Abrir(new KardexForm(null))),
-                    Item("Productos con stock bajo", Keys.None, () => Abrir(new ProductosForm(soloStockBajo: true)))
-                }));
+            {
+                inventario.Add(Item("Entrada de mercadería", Keys.F6, () => Abrir(new InventarioForm(ModoInventario.Entrada))));
+                inventario.Add(Item("Salida o merma", Keys.F8, () => Abrir(new InventarioForm(ModoInventario.Salida))));
+            }
+            if (u.Puede(Permisos.Ajuste)) inventario.Add(Item("Conteo y ajuste", Keys.F9, () => Abrir(new InventarioForm(ModoInventario.Conteo))));
+            if (u.PuedeEditarCatalogo)
+            {
+                inventario.Add(new ToolStripSeparator());
+                inventario.Add(Item("Historial de un producto", Keys.F7, () => Abrir(new KardexForm(null))));
+                inventario.Add(Item("Productos con stock bajo", Keys.None, () => Abrir(new ProductosForm(soloStockBajo: true))));
+            }
+            if (inventario.Count > 0) opciones.Add(Grupo("Inventario", Icono.Bodega, inventario));
 
-            if (u.EsAdmin) // muestran costos y ganancias
-                opciones.Add(Grupo("Reportes", Icono.Grafico, new List<ToolStripItem>
+            if (u.Puede(Permisos.Reportes)) // muestran costos y ganancias
+            {
+                var reportes = new List<ToolStripItem>
                 {
                     Item("Ventas por día", Keys.F5, () => Abrir(new ReportesForm(TipoReporte.VentasPorDia))),
                     Item("Productos más vendidos", Keys.None, () => Abrir(new ReportesForm(TipoReporte.ProductosMasVendidos))),
                     Item("Valor del inventario", Keys.None, () => Abrir(new ReportesForm(TipoReporte.ValorInventario)))
-                }));
+                };
+                if (u.EsAdmin)
+                {
+                    reportes.Add(new ToolStripSeparator());
+                    reportes.Add(Item("Auditoría: quién hizo qué", Keys.None, () => Abrir(new ReportesForm(TipoReporte.Auditoria))));
+                }
+                opciones.Add(Grupo("Reportes", Icono.Grafico, reportes));
+            }
 
             var config = new List<ToolStripItem>();
             if (u.EsAdmin)
@@ -173,7 +185,7 @@ namespace Kexi.App
             {
                 Agregar("Entrada", "Registrar mercadería que llega", Icono.Entrada, Keys.F6, () => Abrir(new InventarioForm(ModoInventario.Entrada)));
                 Agregar("Salida", "Registrar mermas y otras salidas", Icono.Salida, Keys.F8, () => Abrir(new InventarioForm(ModoInventario.Salida)));
-                Agregar("Conteo", "Contar y corregir el stock", Icono.Lista, Keys.F9, () => Abrir(new InventarioForm(ModoInventario.Conteo)));
+                if (Sesion.Usuario.Puede(Permisos.Ajuste)) Agregar("Conteo", "Contar y corregir el stock", Icono.Lista, Keys.F9, () => Abrir(new InventarioForm(ModoInventario.Conteo)));
             }
             return r;
         }

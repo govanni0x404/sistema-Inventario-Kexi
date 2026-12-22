@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Text;
+using System.Text.RegularExpressions;
 using FirebirdSql.Data.FirebirdClient;
 using Kexi.Core;
 
@@ -50,7 +51,7 @@ namespace Kexi.Data
                     // En Firebird, cada sentencia DDL debe confirmarse antes de usar la tabla nueva,
                     // por eso cada sentencia va en su propia transacción.
                     foreach (var sentencia in Separar(sql))
-                        EjecutarSql(cn, sentencia);
+                        if (!YaHecha(cn, sentencia)) EjecutarSql(cn, sentencia);
 
                     EjecutarSql(cn, "INSERT INTO VERSION_ESQUEMA (VERSION, NOMBRE) VALUES (@v, @n)",
                         ("@v", version), ("@n", nombre));
@@ -62,6 +63,25 @@ namespace Kexi.Data
                 EjecutarSql(cn, "DELETE FROM OPERACIONES WHERE FECHA < DATEADD(-7 DAY TO CURRENT_TIMESTAMP)");
             }
             return aplicados;
+        }
+
+        /// <summary>
+        /// true si la tabla, columna o índice que crea esta sentencia ya existe: así un script que se cortó
+        /// a la mitad (apagón) se puede repetir completo.
+        /// </summary>
+        private static bool YaHecha(FbConnection cn, string sentencia)
+        {
+            var m = Regex.Match(sentencia, @"^\s*(?:CREATE\s+(TABLE)\s+(\w+)|CREATE\s+(?:UNIQUE\s+|ASCENDING\s+|DESCENDING\s+)*(INDEX)\s+(\w+)|ALTER\s+TABLE\s+(\w+)\s+ADD\s+(?!CONSTRAINT\b)(\w+))", RegexOptions.IgnoreCase);
+            if (!m.Success) return false;
+            var (sql, a, b) = m.Groups[1].Success ? ("SELECT COUNT(*) FROM RDB$RELATIONS WHERE RDB$RELATION_NAME = @a", m.Groups[2].Value, (string)null)
+                : m.Groups[3].Success ? ("SELECT COUNT(*) FROM RDB$INDICES WHERE RDB$INDEX_NAME = @a", m.Groups[4].Value, null)
+                : ("SELECT COUNT(*) FROM RDB$RELATION_FIELDS WHERE RDB$RELATION_NAME = @a AND RDB$FIELD_NAME = @b", m.Groups[5].Value, m.Groups[6].Value);
+            using (var cmd = new FbCommand(sql, cn))
+            {
+                cmd.Parameters.AddWithValue("@a", a.ToUpperInvariant());
+                if (b != null) cmd.Parameters.AddWithValue("@b", b.ToUpperInvariant());
+                return Convert.ToInt32(cmd.ExecuteScalar()) > 0;
+            }
         }
 
         /// <summary>Versión del esquema que usa este programa.</summary>

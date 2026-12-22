@@ -23,8 +23,7 @@ namespace Kexi.Data
 
             Db.EnTransaccion((cn, tx) =>
             {
-                if (cn.ExecuteScalar<int>("SELECT COUNT(*) FROM USUARIOS WHERE ID = @autorizaId AND ROL = 'ADMIN' AND ACTIVO", new { autorizaId }, tx) == 0)
-                    throw new ValidacionException("Solo un administrador puede autorizar una devolución.");
+                AuditoriaRepo.Exigir(cn, tx, autorizaId, Permisos.Devolucion, "Ese usuario no puede autorizar devoluciones.");
                 if (cn.ExecuteScalar<int>("SELECT COUNT(*) FROM MEDIOS_PAGO WHERE CODIGO = @m", new { m = n.MedioPago ?? "" }, tx) == 0)
                     throw new ValidacionException("Elija cómo se devuelve el dinero.");
                 bool efectivo = n.MedioPago == MediosPago.Efectivo;
@@ -65,9 +64,9 @@ namespace Kexi.Data
                 cn.Execute("UPDATE FOLIOS SET ULTIMO = ULTIMO + 1 WHERE TIPO = 'NOTA_CREDITO'", transaction: tx);
                 n.Folio = cn.ExecuteScalar<int>("SELECT ULTIMO FROM FOLIOS WHERE TIPO = 'NOTA_CREDITO'", transaction: tx);
                 n.Id = cn.ExecuteScalar<int>(
-                    "INSERT INTO NOTAS_CREDITO (FOLIO, VENTA_ID, USUARIO_ID, SESION_CAJA_ID, MEDIO_PAGO, MOTIVO, DEVUELVE_STOCK, MONTO_DEVUELTO) " +
-                    "VALUES (@Folio, @VentaId, @autorizaId, @SesionCajaId, @MedioPago, @Motivo, @DevuelveStock, @MontoDevuelto) RETURNING ID",
-                    new { n.Folio, n.VentaId, autorizaId, n.SesionCajaId, n.MedioPago, n.Motivo, n.DevuelveStock, n.MontoDevuelto }, tx);
+                    "INSERT INTO NOTAS_CREDITO (FOLIO, VENTA_ID, USUARIO_ID, SESION_CAJA_ID, MEDIO_PAGO, MOTIVO, DEVUELVE_STOCK, MONTO_DEVUELTO, EQUIPO_ID) " +
+                    "VALUES (@Folio, @VentaId, @autorizaId, @SesionCajaId, @MedioPago, @Motivo, @DevuelveStock, @MontoDevuelto, @equipo) RETURNING ID",
+                    new { n.Folio, n.VentaId, autorizaId, n.SesionCajaId, n.MedioPago, n.Motivo, n.DevuelveStock, n.MontoDevuelto, equipo = AuditoriaRepo.EquipoId(cn, tx) }, tx);
                 foreach (var l in n.Lineas)
                     cn.Execute("INSERT INTO NOTA_CREDITO_DETALLE (NOTA_CREDITO_ID, VENTA_DETALLE_ID, CANTIDAD) VALUES (@nota, @VentaDetalleId, @Cantidad)",
                         new { nota = n.Id, l.VentaDetalleId, l.Cantidad }, tx);

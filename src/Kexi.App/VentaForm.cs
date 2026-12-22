@@ -30,6 +30,7 @@ namespace Kexi.App
         private long _descuentoMonto;
         private decimal _descuentoPorcentaje;
         private Cliente _cliente;
+        private Usuario _autoriza; // quien permitió los descuentos de esta venta
 
         public VentaForm(SesionCaja sesion)
         {
@@ -278,7 +279,7 @@ namespace Kexi.App
             else if (col == ColDescuento)
             {
                 if (texto.Length == 0) l.Descuento = 0;
-                else if (LeerDescuento(texto, l.Bruto, out var monto, out _)) l.Descuento = monto;
+                else if (LeerDescuento(texto, l.Bruto, out var monto, out _)) { if (PuedeDescontar()) l.Descuento = monto; }
                 else Avisar("Descuento no válido. Use pesos (500) o porcentaje (10%), sin superar el total de la línea.", true);
             }
             PintarFila(fila);
@@ -300,10 +301,20 @@ namespace Kexi.App
             return Ui.LeerPesos(texto, out monto) && monto <= sobre;
         }
 
+        /// <summary>Si el cajero no tiene el permiso, alguien que sí lo tenga autoriza una vez por venta.</summary>
+        private bool PuedeDescontar()
+        {
+            if (Sesion.Usuario.Puede(Permisos.Descuento) || _autoriza != null) return true;
+            using (var f = new AutorizarForm(Permisos.Descuento, "Los descuentos los debe autorizar un administrador."))
+                if (f.ShowDialog(this) == DialogResult.OK) _autoriza = f.Autoriza;
+            return _autoriza != null;
+        }
+
         private void PedirDescuento()
         {
             _grilla.EndEdit();
             if (_grilla.Rows.Count == 0) { Avisar("Primero agregue productos.", true); return; }
+            if (!PuedeDescontar()) return;
             long subtotal = Lineas.Sum(l => l.Total);
             using (var f = new Ventana())
             {
@@ -405,7 +416,7 @@ namespace Kexi.App
             }
             var lineas = Lineas.ToList();
             long subtotal = lineas.Sum(l => l.Total);
-            var venta = new Venta { SesionCajaId = _sesion.Id, ClienteId = _cliente?.Id, Lineas = lineas, Descuento = DescuentoGeneral(subtotal) };
+            var venta = new Venta { SesionCajaId = _sesion.Id, ClienteId = _cliente?.Id, Lineas = lineas, Descuento = DescuentoGeneral(subtotal), DescuentoAutorizaId = _autoriza?.Id };
             if (subtotal - venta.Descuento <= 0) { Avisar("El total debe ser mayor que $0.", true); return; }
 
             using (var f = new CobroForm(venta))
@@ -415,6 +426,7 @@ namespace Kexi.App
             _grilla.Rows.Clear();
             _stock.Clear();
             _cliente = null;
+            _autoriza = null;
             _descuentoMonto = 0;
             _descuentoPorcentaje = 0;
             Avisar("", false);

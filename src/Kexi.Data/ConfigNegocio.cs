@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using Dapper;
 using FirebirdSql.Data.FirebirdClient;
 using Kexi.Core;
 
@@ -25,6 +27,27 @@ namespace Kexi.Data
             Direccion = Obtener("NEGOCIO_DIRECCION"), Telefono = Obtener("NEGOCIO_TELEFONO"), MensajePie = Obtener("MENSAJE_PIE_COMPROBANTE"),
             Logo = LogoRepo.ParaTicket(LogoRepo.Obtener())
         };
+
+        /// <summary>Guarda varios datos juntos (todo o nada) y anota en la auditoría los que cambiaron.</summary>
+        /// <param name="datos">Clave, nombre para mostrar y valor nuevo.</param>
+        public static void Guardar(IEnumerable<(string clave, string nombre, string valor)> datos, byte[] logo, bool logoCambiado)
+        {
+            Db.EnTransaccion((cn, tx) =>
+            {
+                var cambios = new Cambios();
+                foreach (var (clave, nombre, valor) in datos)
+                {
+                    cambios.Add(nombre, cn.QueryFirstOrDefault<string>("SELECT VALOR FROM CONFIGURACION WHERE CLAVE = @clave", new { clave }, tx), valor);
+                    cn.Execute("UPDATE OR INSERT INTO CONFIGURACION (CLAVE, VALOR) VALUES (@clave, @valor) MATCHING (CLAVE)", new { clave, valor }, tx);
+                }
+                if (logoCambiado)
+                {
+                    cambios.Add("Logo", cn.ExecuteScalar<int>("SELECT COUNT(*) FROM IMAGENES WHERE CLAVE = 'LOGO'", transaction: tx) > 0 ? "El anterior" : null, logo == null ? null : "Uno nuevo");
+                    LogoRepo.Guardar(cn, tx, logo);
+                }
+                if (cambios.Count > 0) AuditoriaRepo.Registrar(cn, tx, "CONFIGURACION", null, null, cambios);
+            });
+        }
 
         public static void Guardar(string clave, string valor)
         {

@@ -192,6 +192,8 @@ namespace Kexi.App
             _chkIva.CheckedChanged += (s, e) => Recalcular();
             _cboTipo.SelectedIndexChanged += (s, e) => CambioTipo();
 
+            if (!Sesion.Usuario.Puede(Permisos.Precio)) { _numPrecio.Enabled = false; _grilla.ReadOnly = true; btnAgregar.Enabled = btnQuitar.Enabled = _txtEscanear.Enabled = false; }
+
             CargarDatos();
             Shown += (s, e) => (_p.Id == 0 ? _txtCodigoBarras : _txtNombre).Focus();
         }

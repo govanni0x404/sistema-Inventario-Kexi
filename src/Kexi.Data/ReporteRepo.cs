@@ -233,7 +233,7 @@ namespace Kexi.Data
             return r;
         }
 
-        private static Reporte Nuevo(string titulo, DateTime desde, DateTime hasta)
+        internal static Reporte Nuevo(string titulo, DateTime desde, DateTime hasta)
         {
             if (desde.Date > hasta.Date) throw new ValidacionException("La fecha \"Desde\" debe ser anterior a \"Hasta\".");
             return new Reporte
