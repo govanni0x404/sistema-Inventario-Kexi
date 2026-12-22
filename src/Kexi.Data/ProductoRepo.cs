@@ -130,7 +130,9 @@ namespace Kexi.Data
             };
         }
 
-        private static string TextoPacks(Producto p) => string.Join(", ", (p.Codigos ?? new List<ProductoCodigo>()).OrderBy(c => c.CodigoBarras, StringComparer.Ordinal)
+        private static string TextoPacks(Producto p) => TextoPacks(p.Codigos ?? new List<ProductoCodigo>());
+
+        internal static string TextoPacks(IEnumerable<ProductoCodigo> codigos) => string.Join(", ", codigos.OrderBy(c => c.CodigoBarras, StringComparer.Ordinal)
             .Select(c => $"{c.CodigoBarras} x{c.Factor:0.###}" + (c.PrecioPack.HasValue ? " a " + Clp.Formatear(c.PrecioPack.Value) : "")));
 
         public static void Guardar(Producto p)

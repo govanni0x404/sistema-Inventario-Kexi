@@ -99,6 +99,13 @@ namespace Kexi.App
             if (u.PuedeEditarCatalogo)
             {
                 productos.Add(new ToolStripSeparator());
+                if (u.Puede(Permisos.Precio))
+                {
+                    productos.Add(Item("Listas de precios", Keys.None, () => Abrir(new ListasPreciosForm())));
+                    productos.Add(Item("Ofertas", Keys.None, () => Abrir(new OfertasForm())));
+                    productos.Add(Item("Cambiar precios por categoría...", Keys.None, () => Abrir(new CambioPreciosForm())));
+                    productos.Add(new ToolStripSeparator());
+                }
                 if (u.Puede(Permisos.Precio)) productos.Add(Item("Importar desde Excel...", Keys.None, () => Abrir(new ImportarForm(_cfg))));
                 productos.Add(Item("Exportar a Excel...", Keys.None, () => ImportarForm.Exportar(this)));
             }

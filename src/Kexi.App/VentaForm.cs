@@ -31,6 +31,11 @@ namespace Kexi.App
         private decimal _descuentoPorcentaje;
         private int? _bodegaId; // de donde vende este equipo
         private Cliente _cliente;
+        private List<ListaPrecios> _listas = new List<ListaPrecios>();
+        private ListaPrecios _lista; // null = precio normal
+        private bool _listaAMano; // la eligió quien vende; si no, es la del cliente
+        private readonly Dictionary<LineaVenta, (Producto producto, ProductoCodigo pack)> _origen = new Dictionary<LineaVenta, (Producto, ProductoCodigo)>(); // para recalcular al cambiar de lista
+        private readonly BotonKexi _btnLista = BotonLateral("Precios (F7)", 40);
         private Usuario _autoriza; // quien permitió los descuentos de esta venta
 
         public VentaForm(SesionCaja sesion)
@@ -50,16 +55,27 @@ namespace Kexi.App
             var btnCobrar = BotonLateral("COBRAR (F12)", 64);
             btnCobrar.Aspecto = Aspecto.Cobrar;
             btnCobrar.Font = Estilo.Fuente(15f, FontStyle.Bold);
-            var btnDescuento = BotonLateral("Descuento general (F5)", 40);
+            var btnDescuento = BotonLateral("Descuento (F5)", 40);
             var btnCliente = BotonLateral("Cliente (F6)", 40);
-            var btnBuscar = BotonLateral("Buscar producto (F4)", 40);
-            var btnQuitar = BotonLateral("Quitar producto (Supr)", 40);
+            var btnBuscar = BotonLateral("Buscar (F4)", 40);
+            var btnQuitar = BotonLateral("Quitar (Supr)", 40);
             var btnSalir = BotonLateral("Salir (Esc)", 40);
             // Dock.Top apila al revés: el último agregado queda arriba
             var total = new Panel { Dock = DockStyle.Top, Height = 118, BackColor = Estilo.Actual.Lateral, Padding = new Padding(8, 8, 8, 4) };
             total.Controls.Add(_lblTotal);
             total.Controls.Add(new Label { Text = "TOTAL", Dock = DockStyle.Top, Height = 24, ForeColor = Estilo.Actual.LateralSuave, TextAlign = ContentAlignment.MiddleRight });
-            foreach (var c in new Control[] { btnSalir, btnQuitar, btnBuscar, btnCliente, btnDescuento, btnCobrar, _lblDetalle, total })
+            // Los botones secundarios van de a dos por fila
+            var secundarios = new[] { btnBuscar, btnQuitar, btnCliente, btnDescuento, _btnLista, btnSalir };
+            var tabla = new TableLayoutPanel { Dock = DockStyle.Top, ColumnCount = 2, RowCount = (secundarios.Length + 1) / 2, Height = (secundarios.Length + 1) / 2 * 46 };
+            for (int i = 0; i < 2; i++) tabla.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
+            for (int i = 0; i < tabla.RowCount; i++) tabla.RowStyles.Add(new RowStyle(SizeType.Percent, 100f / tabla.RowCount));
+            for (int i = 0; i < secundarios.Length; i++)
+            {
+                secundarios[i].Dock = DockStyle.Fill;
+                secundarios[i].Margin = new Padding(i % 2 == 0 ? 0 : 3, 3, i % 2 == 0 ? 3 : 0, 3);
+                tabla.Controls.Add(secundarios[i], i % 2, i / 2);
+            }
+            foreach (var c in new Control[] { tabla, btnCobrar, _lblDetalle, total })
             {
                 derecha.Controls.Add(c);
                 if (c is Button) derecha.Controls.Add(new Panel { Dock = DockStyle.Top, Height = 8 });
@@ -99,6 +115,8 @@ namespace Kexi.App
 
             btnCobrar.Click += (s, e) => Cobrar();
             btnDescuento.Click += (s, e) => PedirDescuento();
+            _btnLista.Visible = false; // aparece solo si hay listas
+            _btnLista.Click += (s, e) => ElegirLista();
             btnCliente.Click += (s, e) => ElegirCliente();
             btnBuscar.Click += (s, e) => BuscarEnLista(_txtEscanear.Text, 1);
             btnQuitar.Click += (s, e) => Quitar();
@@ -108,7 +126,7 @@ namespace Kexi.App
             {
                 if (_grilla.Rows.Count > 0 && !Ui.Confirmar(this, "Hay una venta sin cobrar. ¿Salir y perderla?")) e.Cancel = true;
             };
-            Load += (s, e) => { Ui.Intentar(this, () => _bodegaId = BodegaRepo.DeEsteEquipo().Id); CargarBotones(); };
+            Load += (s, e) => { Ui.Intentar(this, () => { _bodegaId = BodegaRepo.DeEsteEquipo().Id; _listas = PrecioRepo.Listas(); }); _btnLista.Visible = _listas.Count > 0; CargarBotones(); };
             Shown += (s, e) => _txtEscanear.Focus();
             Refrescar();
         }
@@ -117,11 +135,11 @@ namespace Kexi.App
         private void CargarBotones()
         {
             List<Producto> productos;
-            try { productos = ProductoRepo.Botones(); }
+            try { productos = ProductoRepo.Botones(); PrecioRepo.Cargar(productos, _lista?.Id); }
             catch (Exception) { return; } // sin conexión: quedan los que había, y al vender se avisa
             var nuevos = productos.Select(p =>
             {
-                var b = new BotonKexi($"{p.Nombre}\n{Clp.Formatear(p.PrecioVenta)}{(p.EsPeso ? " el kilo" : "")}", 0)
+                var b = new BotonKexi($"{p.Nombre}\n{Clp.Formatear(Precios.Calcular(p, null, _lista))}{(p.EsPeso ? " el kilo" : "")}", 0)
                 {
                     Size = new Size(Estilo.Px(150), Estilo.Px(56)), Margin = new Padding(0, 0, Estilo.Px(6), Estilo.Px(6)),
                     TabStop = false, AutoEllipsis = true, Font = Estilo.Chica
@@ -159,6 +177,7 @@ namespace Kexi.App
                 case Keys.F4: BuscarEnLista(_txtEscanear.Text, 1); return true;
                 case Keys.F5: PedirDescuento(); return true;
                 case Keys.F6: ElegirCliente(); return true;
+                case Keys.F7: ElegirLista(); return true;
                 case Keys.Enter when _txtEscanear.Focused: AgregarDesdeTexto(); return true;
                 case Keys.Enter when _grilla.ContainsFocus:
                     _grilla.EndEdit();
@@ -197,7 +216,7 @@ namespace Kexi.App
 
         private void BuscarEnLista(string texto, decimal veces)
         {
-            using (var f = new SelectorProductoForm(texto, _bodegaId))
+            using (var f = new SelectorProductoForm(texto, _bodegaId, verPrecio: true, lista: _lista))
                 if (f.ShowDialog(this) == DialogResult.OK) Agregar(f.Elegido, null, veces, pesoIndicado: false);
                 else { _txtEscanear.Focus(); _txtEscanear.SelectAll(); }
         }
@@ -208,10 +227,8 @@ namespace Kexi.App
             _txtEscanear.Clear();
             _txtEscanear.Focus();
             decimal factor = p.EsPeso ? 1 : codigo?.Factor ?? 1;
-            // Pack con precio propio; si no lo tiene, vale lo mismo que sus unidades sueltas
-            long precio = factor != 1
-                ? codigo.PrecioPack ?? (long)Math.Round(p.PrecioVenta * factor, 0, MidpointRounding.AwayFromZero)
-                : p.PrecioVenta;
+            if (!Ui.Intentar(this, () => PrecioRepo.Cargar(new[] { p }, _lista?.Id))) return;
+            long precio = Precios.Calcular(p, codigo, _lista);
             if (precio <= 0) { Avisar($"\"{p.Nombre}\" no tiene precio de venta. Pida que lo agreguen en Productos.", true); return; }
             if (!p.EsPeso && veces != Math.Floor(veces)) { Avisar($"\"{p.Nombre}\" se vende por unidad: use un número entero.", true); return; }
             _stock[p.Id] = p.Stock;
@@ -233,6 +250,7 @@ namespace Kexi.App
                 }
                 fila = _grilla.Rows[_grilla.Rows.Add()];
                 fila.Tag = new LineaVenta { ProductoId = p.Id, Descripcion = nombre, Factor = factor, PrecioUnitario = precio, AfectoIva = p.AfectoIva, EsPeso = p.EsPeso };
+                _origen[(LineaVenta)fila.Tag] = (p, factor != 1 ? codigo : null);
             }
 
             var l = (LineaVenta)fila.Tag;
@@ -354,14 +372,58 @@ namespace Kexi.App
         {
             _grilla.EndEdit();
             using (var f = new SelectorClienteForm())
-                if (f.ShowDialog(this) == DialogResult.OK) _cliente = f.Elegido; // null = venta sin cliente
+                if (f.ShowDialog(this) == DialogResult.OK)
+                {
+                    _cliente = f.Elegido; // null = venta sin cliente
+                    if (!_listaAMano) UsarLista(_listas.FirstOrDefault(l => l.Id == _cliente?.ListaId));
+                }
             Refrescar();
             _txtEscanear.Focus();
         }
 
+        private void ElegirLista()
+        {
+            _grilla.EndEdit();
+            if (_listas.Count == 0 || !PuedeDescontar()) return;
+            var menu = new ContextMenuStrip { Font = Estilo.Subtitulo, ShowImageMargin = false };
+            if (Estilo.Oscuro) menu.Renderer = new MenuOscuro();
+            foreach (var l in new ListaPrecios[] { null }.Concat(_listas))
+            {
+                var i = menu.Items.Add((l?.Nombre ?? "Normal").Replace("&", "&&") + (l == _lista ? "  ✔" : ""));
+                i.Click += (s, e) =>
+                {
+                    _listaAMano = l?.Id != _cliente?.ListaId;
+                    UsarLista(l);
+                    Refrescar();
+                    _txtEscanear.Focus();
+                };
+            }
+            menu.Closed += (s, e) => BeginInvoke((Action)menu.Dispose);
+            menu.Show(_btnLista, new Point(0, _btnLista.Height));
+            menu.Items[0].Select();
+        }
+
+        /// <summary>Cambia todos los precios de la venta. Si no se pueden leer los nuevos, todo queda como estaba.</summary>
+        private void UsarLista(ListaPrecios lista)
+        {
+            if (lista == _lista) return;
+            var productos = Lineas.Select(l => _origen[l].producto).GroupBy(p => p.Id).Select(g => g.First()).ToDictionary(p => p.Id);
+            if (!Ui.Intentar(this, () => PrecioRepo.Cargar(productos.Values, lista?.Id))) return;
+            _lista = lista;
+            foreach (DataGridViewRow fila in _grilla.Rows)
+            {
+                var l = (LineaVenta)fila.Tag;
+                l.PrecioUnitario = Precios.Calcular(productos[l.ProductoId], _origen[l].pack, lista);
+                if (l.Descuento > l.Bruto) l.Descuento = 0;
+                PintarFila(fila);
+            }
+            CargarBotones();
+            Avisar(lista == null ? "Se está usando el precio normal." : $"Se está usando la lista \"{lista.Nombre}\".", false);
+        }
+
         private void Quitar()
         {
-            if (_grilla.CurrentRow != null) _grilla.Rows.Remove(_grilla.CurrentRow);
+            if (_grilla.CurrentRow != null) { _origen.Remove((LineaVenta)_grilla.CurrentRow.Tag); _grilla.Rows.Remove(_grilla.CurrentRow); }
             Avisar("", false);
             Refrescar();
             _txtEscanear.Focus();
@@ -373,6 +435,8 @@ namespace Kexi.App
             var l = (LineaVenta)fila.Tag;
             fila.SetValues(l.Descripcion, l.Cantidad == 0 ? "" : l.EsPeso ? l.Cantidad.ToString("0.000") + " kg" : l.Cantidad.ToString("0"),
                 Clp.Formatear(l.PrecioUnitario), l.Descuento > 0 ? Clp.Formatear(l.Descuento) : "", Clp.Formatear(l.Total));
+            // Verde: se está cobrando menos que el precio normal (oferta o lista)
+            fila.Cells[2].Style.ForeColor = _origen.TryGetValue(l, out var o) && l.PrecioUnitario < Precios.Calcular(new Producto { PrecioVenta = o.producto.PrecioVenta, TipoVenta = o.producto.TipoVenta }, o.pack, null) ? Estilo.Ok : Color.Empty;
         }
 
         private long DescuentoGeneral(long subtotal) => _descuentoPorcentaje > 0
@@ -383,7 +447,7 @@ namespace Kexi.App
         {
             long subtotal = Lineas.Sum(l => l.Total), desc = DescuentoGeneral(subtotal);
             _lblTotal.Text = Clp.Formatear(subtotal - desc);
-            _lblDetalle.Text = (_cliente != null ? $"Cliente: {_cliente.Nombre}\n" : "") + $"{_grilla.Rows.Count} producto(s)" +
+            _lblDetalle.Text = (_cliente != null ? $"Cliente: {_cliente.Nombre}\n" : "") + (_lista != null ? $"Lista: {_lista.Nombre}\n" : "") + $"{_grilla.Rows.Count} producto(s)" +
                 (desc > 0 ? $"\nSubtotal: {Clp.Formatear(subtotal)}\nDescuento{(_descuentoPorcentaje > 0 ? $" {_descuentoPorcentaje:0.##}%" : "")}: {Clp.Formatear(-desc)}" : "");
         }
 
@@ -417,7 +481,7 @@ namespace Kexi.App
             }
             var lineas = Lineas.ToList();
             long subtotal = lineas.Sum(l => l.Total);
-            var venta = new Venta { SesionCajaId = _sesion.Id, ClienteId = _cliente?.Id, Lineas = lineas, Descuento = DescuentoGeneral(subtotal), DescuentoAutorizaId = _autoriza?.Id };
+            var venta = new Venta { SesionCajaId = _sesion.Id, ClienteId = _cliente?.Id, ListaId = _lista?.Id, Lineas = lineas, Descuento = DescuentoGeneral(subtotal), DescuentoAutorizaId = _autoriza?.Id };
             if (subtotal - venta.Descuento <= 0) { Avisar("El total debe ser mayor que $0.", true); return; }
 
             using (var f = new CobroForm(venta))
@@ -426,7 +490,10 @@ namespace Kexi.App
             // La venta ya quedó guardada: limpiar antes de mostrar el comprobante
             _grilla.Rows.Clear();
             _stock.Clear();
+            _origen.Clear();
             _cliente = null;
+            _lista = null;
+            _listaAMano = false;
             _autoriza = null;
             _descuentoMonto = 0;
             _descuentoPorcentaje = 0;

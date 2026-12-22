@@ -10,7 +10,7 @@ namespace Kexi.Data
         /// <summary>Busca por nombre o por RUT (con o sin puntos y guion).</summary>
         public static List<Cliente> Listar(string filtro = null, bool incluirInactivos = false, int max = 300)
         {
-            var sql = $"SELECT FIRST {max} ID, RUT, NOMBRE, GIRO, TELEFONO, EMAIL, DIRECCION, COMUNA, ACTIVO FROM CLIENTES WHERE 1=1 ";
+            var sql = $"SELECT FIRST {max} ID, RUT, NOMBRE, GIRO, TELEFONO, EMAIL, DIRECCION, COMUNA, LISTA_ID, ACTIVO FROM CLIENTES WHERE 1=1 ";
             if (!incluirInactivos) sql += "AND ACTIVO ";
             filtro = (filtro ?? "").Trim();
             if (filtro.Length > 150) filtro = filtro.Substring(0, 150);
@@ -29,18 +29,22 @@ namespace Kexi.Data
             if (!Rut.EsValido(c.Rut)) throw new ValidacionException("El RUT del cliente no es válido.");
             c.Rut = Rut.Formatear(c.Rut);
             if (c.Nombre.Length == 0) throw new ValidacionException("Ingrese el nombre del cliente.");
-            using (var cn = Db.Abrir())
+            int id = c.Id;
+            Db.EnTransaccion((cn, tx) =>
             {
-                var otro = cn.QueryFirstOrDefault<string>("SELECT NOMBRE FROM CLIENTES WHERE RUT = @Rut AND ID <> @Id", new { c.Rut, c.Id });
+                c.Id = id;
+                var otro = cn.QueryFirstOrDefault<string>("SELECT NOMBRE FROM CLIENTES WHERE RUT = @Rut AND ID <> @Id", new { c.Rut, c.Id }, tx);
                 if (otro != null) throw new ValidacionException($"El RUT {c.Rut} ya está registrado a nombre de \"{otro}\".");
+                var lista = c.Id == 0 ? null : cn.QueryFirstOrDefault<int?>("SELECT LISTA_ID FROM CLIENTES WHERE ID = @Id", new { c.Id }, tx);
+                if (lista != c.ListaId && Sesion.Usuario != null) AuditoriaRepo.Exigir(cn, tx, Sesion.Usuario.Id, Permisos.Precio, "Su usuario no tiene permiso para cambiar la lista de precios de un cliente.");
                 if (c.Id == 0)
                     c.Id = cn.ExecuteScalar<int>(
-                        "INSERT INTO CLIENTES (RUT, NOMBRE, GIRO, TELEFONO, EMAIL, DIRECCION, COMUNA, ACTIVO) " +
-                        "VALUES (@Rut, @Nombre, @Giro, @Telefono, @Email, @Direccion, @Comuna, @Activo) RETURNING ID", c);
+                        "INSERT INTO CLIENTES (RUT, NOMBRE, GIRO, TELEFONO, EMAIL, DIRECCION, COMUNA, LISTA_ID, ACTIVO) " +
+                        "VALUES (@Rut, @Nombre, @Giro, @Telefono, @Email, @Direccion, @Comuna, @ListaId, @Activo) RETURNING ID", c, tx);
                 else
                     cn.Execute("UPDATE CLIENTES SET RUT = @Rut, NOMBRE = @Nombre, GIRO = @Giro, TELEFONO = @Telefono, EMAIL = @Email, " +
-                               "DIRECCION = @Direccion, COMUNA = @Comuna, ACTIVO = @Activo WHERE ID = @Id", c);
-            }
+                               "DIRECCION = @Direccion, COMUNA = @Comuna, LISTA_ID = @ListaId, ACTIVO = @Activo WHERE ID = @Id", c, tx);
+            });
         }
 
         public static void CambiarActivo(int id, bool activo)

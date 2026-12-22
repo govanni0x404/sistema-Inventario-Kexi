@@ -383,17 +383,23 @@ namespace Kexi.App
         public Producto Elegido { get; private set; }
 
         private readonly int? _bodegaId;
+        private readonly bool _verPrecio;
+        private readonly ListaPrecios _lista;
 
         /// <param name="bodegaId">Muestra el stock de esa bodega; null = el de todas.</param>
-        public SelectorProductoForm(string texto, int? bodegaId = null, bool verStock = true)
+        public SelectorProductoForm(string texto, int? bodegaId = null, bool verStock = true, bool verPrecio = false, ListaPrecios lista = null)
         {
             _bodegaId = bodegaId;
+            _verPrecio = verPrecio;
+            _lista = lista;
             Ui.EstiloDialogo(this, "Elegir producto (Enter = elegir, Esc = cancelar)", 720, 460);
             _txt.Text = texto;
-            foreach (var (titulo, peso) in new[] { ("Código de barras", 110f), ("Nombre", 280f), ("Stock", 80f) })
+            foreach (var (titulo, peso) in new[] { ("Código de barras", 110f), ("Nombre", 280f), ("Stock", 80f), ("Precio", 80f) })
                 _grilla.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = titulo, FillWeight = peso, SortMode = DataGridViewColumnSortMode.NotSortable });
             _grilla.Columns[2].DefaultCellStyle.Alignment = DataGridViewContentAlignment.MiddleRight;
+            _grilla.Columns[3].DefaultCellStyle.Alignment = DataGridViewContentAlignment.MiddleRight;
             _grilla.Columns[2].Visible = verStock;
+            _grilla.Columns[3].Visible = verPrecio;
 
             var arriba = new Panel { Dock = DockStyle.Top, Height = 44, Padding = new Padding(10) };
             arriba.Controls.Add(_txt);
@@ -411,9 +417,9 @@ namespace Kexi.App
         private void Buscar()
         {
             _timer.Stop();
-            if (!Ui.Intentar(this, () => _items = ProductoRepo.Buscar(_txt.Text, max: 100, bodegaId: _bodegaId))) return;
+            if (!Ui.Intentar(this, () => { _items = ProductoRepo.Buscar(_txt.Text, max: 100, bodegaId: _bodegaId); if (_verPrecio) PrecioRepo.Cargar(_items, _lista?.Id); })) return;
             _grilla.Rows.Clear();
-            foreach (var p in _items) _grilla.Rows.Add(p.CodigoBarras, p.Nombre, Ui.FormatoCantidad(p.Stock, p.EsPeso));
+            foreach (var p in _items) _grilla.Rows.Add(p.CodigoBarras, p.Nombre, Ui.FormatoCantidad(p.Stock, p.EsPeso), _verPrecio ? Clp.Formatear(Precios.Calcular(p, null, _lista)) : "");
         }
 
         private void Elegir()

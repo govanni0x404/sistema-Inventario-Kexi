@@ -189,7 +189,10 @@ namespace Kexi.App
             contenedor.Controls.Add(grupo);
             Controls.Add(contenedor);
             Controls.Add(t);
-            Controls.Add(Ui.BarraBotones(btnGuardar, btnCancelar));
+            var btnPrecios = Ui.Boton("Listas e historial de precios", 220);
+            btnPrecios.Visible = p.Id != 0;
+            btnPrecios.Click += (s, e) => { using (var f = new PreciosProductoForm(p.Id)) f.ShowDialog(this); };
+            Controls.Add(Ui.BarraBotones(btnGuardar, btnCancelar, btnPrecios));
 
             // ---- Eventos ----
             btnGuardar.Click += (s, e) => Guardar();

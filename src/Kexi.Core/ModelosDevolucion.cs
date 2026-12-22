@@ -14,6 +14,8 @@ namespace Kexi.Core
         public string Email { get; set; }
         public string Direccion { get; set; }
         public string Comuna { get; set; }
+        /// <summary>Lista de precios que le corresponde; null = precio normal.</summary>
+        public int? ListaId { get; set; }
         public bool Activo { get; set; } = true;
         public override string ToString() => Nombre;
     }

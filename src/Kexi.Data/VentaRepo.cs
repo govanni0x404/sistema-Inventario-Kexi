@@ -21,8 +21,10 @@ namespace Kexi.Data
                 if (CajaRepo.BloquearAbierta(cn, tx, v.SesionCajaId) != usuarioId)
                     throw new ValidacionException("La caja la abrió otro usuario. Debe cerrarse antes de vender con el suyo.");
 
-                if (v.Descuento > 0 || v.Lineas.Any(l => l.Descuento > 0))
-                    AuditoriaRepo.Exigir(cn, tx, v.DescuentoAutorizaId ?? usuarioId, Permisos.Descuento, "Su usuario no tiene permiso para hacer descuentos.");
+                // La lista del cliente se aplica sola; elegir otra a mano es como hacer un descuento
+                bool listaAMano = v.ListaId.HasValue && cn.QueryFirstOrDefault<int?>("SELECT LISTA_ID FROM CLIENTES WHERE ID = @ClienteId", new { v.ClienteId }, tx) != v.ListaId;
+                if (v.Descuento > 0 || v.Lineas.Any(l => l.Descuento > 0) || listaAMano)
+                    AuditoriaRepo.Exigir(cn, tx, v.DescuentoAutorizaId ?? usuarioId, Permisos.Descuento, listaAMano ? "Su usuario no tiene permiso para elegir la lista de precios." : "Su usuario no tiene permiso para hacer descuentos.");
                 else v.DescuentoAutorizaId = null;
                 bool permitirSinStock = Config(cn, tx, "PERMITIR_VENTA_SIN_STOCK", "NO") == "SI";
                 v.IvaPorcentaje = decimal.Parse(Config(cn, tx, "IVA_PORCENTAJE", "19"), CultureInfo.InvariantCulture);
@@ -54,8 +56,8 @@ namespace Kexi.Data
                 cn.Execute("UPDATE FOLIOS SET ULTIMO = ULTIMO + 1 WHERE TIPO = 'COMPROBANTE'", transaction: tx);
                 v.Folio = cn.ExecuteScalar<int>("SELECT ULTIMO FROM FOLIOS WHERE TIPO = 'COMPROBANTE'", transaction: tx);
                 v.Id = cn.ExecuteScalar<int>(
-                    "INSERT INTO VENTAS (FOLIO, SESION_CAJA_ID, BODEGA_ID, CLIENTE_ID, DESCUENTO, DESCUENTO_AUTORIZA_ID, IVA_PORCENTAJE) VALUES (@Folio, @SesionCajaId, @bodega, @ClienteId, @Descuento, @DescuentoAutorizaId, @IvaPorcentaje) RETURNING ID",
-                    new { v.Folio, v.SesionCajaId, bodega, v.ClienteId, v.Descuento, v.DescuentoAutorizaId, v.IvaPorcentaje }, tx);
+                    "INSERT INTO VENTAS (FOLIO, SESION_CAJA_ID, BODEGA_ID, CLIENTE_ID, LISTA_ID, DESCUENTO, DESCUENTO_AUTORIZA_ID, IVA_PORCENTAJE) VALUES (@Folio, @SesionCajaId, @bodega, @ClienteId, @ListaId, @Descuento, @DescuentoAutorizaId, @IvaPorcentaje) RETURNING ID",
+                    new { v.Folio, v.SesionCajaId, bodega, v.ClienteId, v.ListaId, v.Descuento, v.DescuentoAutorizaId, v.IvaPorcentaje }, tx);
                 foreach (var l in v.Lineas)
                     cn.Execute("INSERT INTO VENTA_DETALLE (VENTA_ID, PRODUCTO_ID, DESCRIPCION, CANTIDAD, FACTOR, PRECIO_UNITARIO, DESCUENTO, COSTO_UNITARIO, AFECTO_IVA) " +
                                "VALUES (@venta, @ProductoId, @Descripcion, @Cantidad, @Factor, @PrecioUnitario, @Descuento, @costo, @AfectoIva)",

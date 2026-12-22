@@ -86,6 +86,10 @@ namespace Kexi.Core
         public long Costo { get; set; }
         /// <summary>Precio de venta con IVA incluido, por unidad o por kilo.</summary>
         public long PrecioVenta { get; set; }
+        /// <summary>Precio propio en la lista que se pidió; null = no tiene. Lo completa PrecioRepo.Cargar.</summary>
+        public long? PrecioLista { get; set; }
+        /// <summary>El de la oferta vigente más barata; null = hoy no está en oferta.</summary>
+        public long? PrecioOferta { get; set; }
         public bool AfectoIva { get; set; } = true;
         /// <summary>De todas las bodegas, o solo de la que se pidió al leerlo.</summary>
         public decimal Stock { get; set; }

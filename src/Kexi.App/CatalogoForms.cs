@@ -161,8 +161,8 @@ namespace Kexi.App
 
         public ClienteEditForm(Cliente c)
         {
-            Ui.EstiloDialogo(this, c.Id == 0 ? "Nuevo cliente" : "Editar cliente", 520, 370);
-            var t = Ui.Tabla(110);
+            Ui.EstiloDialogo(this, c.Id == 0 ? "Nuevo cliente" : "Editar cliente", 520, 405);
+            var t = Ui.Tabla(125);
             var rut = Ui.Campo(t, "RUT:", Ui.Texto(12));
             var nombre = Ui.Campo(t, "Nombre:", Ui.Texto(150));
             var giro = Ui.Campo(t, "Giro:", Ui.Texto(150));
@@ -170,6 +170,11 @@ namespace Kexi.App
             var email = Ui.Campo(t, "Email:", Ui.Texto(120));
             var direccion = Ui.Campo(t, "Dirección:", Ui.Texto(200));
             var comuna = Ui.Campo(t, "Comuna:", Ui.Texto(60));
+            var lista = Ui.Campo(t, "Lista precios:", new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Enabled = Sesion.Usuario.Puede(Permisos.Precio) });
+            lista.Items.Add(new Opcion(null, "Normal"));
+            Ui.Intentar(this, () => { foreach (var l in PrecioRepo.Listas(incluirInactivas: true)) if (l.Activo || l.Id == c.ListaId) lista.Items.Add(new Opcion(l.Id, l.Nombre)); });
+            lista.SelectedIndex = 0;
+            foreach (Opcion o in lista.Items) if (o.Id == c.ListaId) { lista.SelectedItem = o; break; }
             Ui.Completo(t, new Label { Text = "El RUT y el nombre son obligatorios.", ForeColor = Estilo.TextoSuave, AutoSize = true });
             rut.Text = c.Rut; nombre.Text = c.Nombre; giro.Text = c.Giro; telefono.Text = c.Telefono;
             email.Text = c.Email; direccion.Text = c.Direccion; comuna.Text = c.Comuna;
@@ -187,7 +192,7 @@ namespace Kexi.App
                 var copia = new Cliente
                 {
                     Id = c.Id, Rut = rut.Text, Nombre = nombre.Text, Giro = ProveedorEditForm.Nulo(giro.Text), Telefono = ProveedorEditForm.Nulo(telefono.Text),
-                    Email = ProveedorEditForm.Nulo(email.Text), Direccion = ProveedorEditForm.Nulo(direccion.Text), Comuna = ProveedorEditForm.Nulo(comuna.Text), Activo = c.Activo
+                    Email = ProveedorEditForm.Nulo(email.Text), Direccion = ProveedorEditForm.Nulo(direccion.Text), Comuna = ProveedorEditForm.Nulo(comuna.Text), ListaId = (lista.SelectedItem as Opcion)?.Id, Activo = c.Activo
                 };
                 if (Ui.Intentar(this, () => ClienteRepo.Guardar(copia)))
                 {
