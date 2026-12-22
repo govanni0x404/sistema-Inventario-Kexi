@@ -12,7 +12,7 @@ namespace Kexi.Data
     {
         internal const string Select =
             "SELECT {0} p.ID, cp.CODIGO_BARRAS, p.NOMBRE, p.CATEGORIA_ID, p.PROVEEDOR_ID, p.TIPO_VENTA, p.COSTO, p.PRECIO_VENTA, " +
-            "p.AFECTO_IVA, p.STOCK, p.STOCK_MINIMO, p.ACTIVO, c.NOMBRE AS CATEGORIA_NOMBRE, pr.NOMBRE AS PROVEEDOR_NOMBRE " +
+            "p.AFECTO_IVA, p.STOCK, p.STOCK_MINIMO, p.BOTON_VENTA, p.ACTIVO, c.NOMBRE AS CATEGORIA_NOMBRE, pr.NOMBRE AS PROVEEDOR_NOMBRE " +
             "FROM PRODUCTOS p LEFT JOIN CATEGORIAS c ON c.ID = p.CATEGORIA_ID LEFT JOIN PROVEEDORES pr ON pr.ID = p.PROVEEDOR_ID " +
             "LEFT JOIN PRODUCTO_CODIGOS cp ON cp.PRODUCTO_ID = p.ID AND cp.ES_PRINCIPAL ";
 
@@ -52,6 +52,14 @@ namespace Kexi.Data
 
             using (var cn = Db.Abrir())
                 return cn.Query<Producto>(completa, prm).ToList();
+        }
+
+        /// <summary>Productos que se muestran como botón en el punto de venta.</summary>
+        public static List<Producto> Botones(int max = 40)
+        {
+            using (var cn = Db.Abrir())
+                return cn.Query<Producto>(string.Format(Select, $"FIRST {Math.Max(1, max)}") +
+                    "WHERE p.BOTON_VENTA AND p.ACTIVO ORDER BY p.NOMBRE COLLATE UNICODE_CI_AI, p.ID").ToList();
         }
 
         public static int ContarStockBajo()
@@ -125,8 +133,8 @@ namespace Kexi.Data
                     if (p.Id == 0)
                     {
                         p.Id = cn.ExecuteScalar<int>(
-                            "INSERT INTO PRODUCTOS (NOMBRE, CATEGORIA_ID, PROVEEDOR_ID, TIPO_VENTA, COSTO, PRECIO_VENTA, AFECTO_IVA, STOCK_MINIMO, ACTIVO) " +
-                            "VALUES (@Nombre, @CategoriaId, @ProveedorId, @TipoVenta, @Costo, @PrecioVenta, @AfectoIva, @StockMinimo, @Activo) RETURNING ID",
+                            "INSERT INTO PRODUCTOS (NOMBRE, CATEGORIA_ID, PROVEEDOR_ID, TIPO_VENTA, COSTO, PRECIO_VENTA, AFECTO_IVA, STOCK_MINIMO, BOTON_VENTA, ACTIVO) " +
+                            "VALUES (@Nombre, @CategoriaId, @ProveedorId, @TipoVenta, @Costo, @PrecioVenta, @AfectoIva, @StockMinimo, @BotonVenta, @Activo) RETURNING ID",
                             p, tx);
                     }
                     else
@@ -134,7 +142,7 @@ namespace Kexi.Data
                         cn.Execute(
                             "UPDATE PRODUCTOS SET NOMBRE = @Nombre, CATEGORIA_ID = @CategoriaId, PROVEEDOR_ID = @ProveedorId, " +
                             "TIPO_VENTA = @TipoVenta, COSTO = @Costo, PRECIO_VENTA = @PrecioVenta, AFECTO_IVA = @AfectoIva, " +
-                            "STOCK_MINIMO = @StockMinimo, ACTIVO = @Activo, ACTUALIZADO_EN = CURRENT_TIMESTAMP WHERE ID = @Id", p, tx);
+                            "STOCK_MINIMO = @StockMinimo, BOTON_VENTA = @BotonVenta, ACTIVO = @Activo, ACTUALIZADO_EN = CURRENT_TIMESTAMP WHERE ID = @Id", p, tx);
                         cn.Execute("DELETE FROM PRODUCTO_CODIGOS WHERE PRODUCTO_ID = @Id", p, tx);
                     }
 

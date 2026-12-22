@@ -84,6 +84,8 @@ namespace Kexi.Core
         public bool AfectoIva { get; set; } = true;
         public decimal Stock { get; set; }
         public decimal StockMinimo { get; set; }
+        /// <summary>Se muestra como botón en el punto de venta.</summary>
+        public bool BotonVenta { get; set; }
         public bool Activo { get; set; } = true;
 
         // Solo lectura, para mostrar en listados

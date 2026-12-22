@@ -49,13 +49,15 @@ namespace Kexi.App
         private Aspecto _aspecto;
         private readonly int _icono;
 
+        /// <param name="altoIcono">0 = sin ícono.</param>
         public BotonKexi(string texto, int altoIcono = 16)
         {
-            _icono = Estilo.Px(altoIcono);
+            _icono = altoIcono == 0 ? 0 : Estilo.Px(altoIcono);
             Text = texto;
             FlatStyle = FlatStyle.Flat;
             UseVisualStyleBackColor = false;
             TextImageRelation = TextImageRelation.ImageBeforeText;
+            UseMnemonic = false; // un "&" en el nombre se ve tal cual
             Aplicar();
         }
 
@@ -87,7 +89,7 @@ namespace Kexi.App
             FlatAppearance.BorderColor = Estilo.Borde;
             FlatAppearance.MouseOverBackColor = _aspecto == Aspecto.Cobrar ? Estilo.OkResalte : normal ? Estilo.Actual.Suave : Estilo.Actual.PrimarioResalte;
             FlatAppearance.MouseDownBackColor = FlatAppearance.MouseOverBackColor;
-            var icono = Iconos.Para(Text);
+            var icono = _icono == 0 ? Icono.Ninguno : Iconos.Para(Text);
             Image = icono == Icono.Ninguno ? null
                 : Iconos.Obtener(icono, !Enabled ? Estilo.Apagado : normal ? Estilo.Primario : Color.White, _icono);
         }

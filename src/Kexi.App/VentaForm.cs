@@ -15,14 +15,15 @@ namespace Kexi.App
     internal class VentaForm : Ventana
     {
         private const int ColCantidad = 1, ColDescuento = 3, ColTotal = 4;
-        private static readonly Font FuenteTotal = new Font("Segoe UI", 30f, FontStyle.Bold);
+        private static readonly Font FuenteTotal = new Font("Segoe UI", 36f, FontStyle.Bold);
 
         private readonly SesionCaja _sesion;
         private readonly TextBox _txtEscanear = new TextBox { MaxLength = 150, Dock = DockStyle.Fill, Font = new Font("Segoe UI", 15f) };
         private readonly DataGridView _grilla = Ui.Grilla();
         private readonly Label _lblAviso = new Label { Dock = DockStyle.Bottom, Height = 34, TextAlign = ContentAlignment.MiddleLeft, Font = Estilo.Negrita, Padding = new Padding(8, 0, 0, 0) };
-        private readonly Label _lblTotal = new Label { Dock = DockStyle.Top, Height = 80, Font = FuenteTotal, ForeColor = Estilo.Primario, TextAlign = ContentAlignment.MiddleRight };
-        private readonly Label _lblDetalle = new Label { Dock = DockStyle.Top, Height = 110, ForeColor = Estilo.TextoSuave, TextAlign = ContentAlignment.TopRight };
+        private readonly Label _lblTotal = new Label { Dock = DockStyle.Fill, Font = FuenteTotal, ForeColor = Color.White, TextAlign = ContentAlignment.MiddleRight };
+        private readonly Label _lblDetalle = new Label { Dock = DockStyle.Top, Height = 110, ForeColor = Estilo.TextoSuave, TextAlign = ContentAlignment.TopRight, Padding = new Padding(0, 8, 0, 0), UseMnemonic = false };
+        private readonly FlowLayoutPanel _botones = new FlowLayoutPanel { Dock = DockStyle.Bottom, AutoScroll = true, Visible = false, Padding = new Padding(0, 6, 0, 0) };
         private readonly Dictionary<int, decimal> _stock = new Dictionary<int, decimal>();
 
         // Descuento general: en pesos, o en porcentaje (se recalcula si cambia la venta)
@@ -43,7 +44,7 @@ namespace Kexi.App
             BackColor = Estilo.Fondo;
 
             // ---- Derecha: total y botones ----
-            var derecha = new Panel { Dock = DockStyle.Right, Width = 310, Padding = new Padding(14), BackColor = Color.White };
+            var derecha = new Panel { Dock = DockStyle.Right, Width = 350, Padding = new Padding(14), BackColor = Color.White };
             var btnCobrar = BotonLateral("COBRAR (F12)", 64);
             btnCobrar.Aspecto = Aspecto.Cobrar;
             btnCobrar.Font = new Font("Segoe UI", 15f, FontStyle.Bold);
@@ -53,8 +54,10 @@ namespace Kexi.App
             var btnQuitar = BotonLateral("Quitar producto (Supr)", 40);
             var btnSalir = BotonLateral("Salir (Esc)", 40);
             // Dock.Top apila al revés: el último agregado queda arriba
-            foreach (var c in new Control[] { btnSalir, btnQuitar, btnBuscar, btnCliente, btnDescuento, btnCobrar, _lblDetalle, _lblTotal,
-                new Label { Text = "TOTAL", Dock = DockStyle.Top, Height = 26, ForeColor = Estilo.TextoSuave, TextAlign = ContentAlignment.BottomRight } })
+            var total = new Panel { Dock = DockStyle.Top, Height = 118, BackColor = Estilo.Actual.Lateral, Padding = new Padding(8, 8, 8, 4) };
+            total.Controls.Add(_lblTotal);
+            total.Controls.Add(new Label { Text = "TOTAL", Dock = DockStyle.Top, Height = 24, ForeColor = Estilo.Actual.LateralSuave, TextAlign = ContentAlignment.MiddleRight });
+            foreach (var c in new Control[] { btnSalir, btnQuitar, btnBuscar, btnCliente, btnDescuento, btnCobrar, _lblDetalle, total })
             {
                 derecha.Controls.Add(c);
                 if (c is Button) derecha.Controls.Add(new Panel { Dock = DockStyle.Top, Height = 8 });
@@ -86,6 +89,7 @@ namespace Kexi.App
             }
             var centro = new Panel { Dock = DockStyle.Fill, Padding = new Padding(12, 0, 12, 0) };
             centro.Controls.Add(_grilla);
+            centro.Controls.Add(_botones);
             centro.Controls.Add(_lblAviso);
             Controls.Add(centro);
             Controls.Add(arriba);
@@ -102,8 +106,41 @@ namespace Kexi.App
             {
                 if (_grilla.Rows.Count > 0 && !Ui.Confirmar(this, "Hay una venta sin cobrar. ¿Salir y perderla?")) e.Cancel = true;
             };
+            Load += (s, e) => CargarBotones();
             Shown += (s, e) => _txtEscanear.Focus();
             Refrescar();
+        }
+
+        /// <summary>Botones de los productos sin código a mano. Se marcan en la ficha del producto.</summary>
+        private void CargarBotones()
+        {
+            List<Producto> productos;
+            try { productos = ProductoRepo.Botones(); }
+            catch (Exception) { return; } // sin conexión: quedan los que había, y al vender se avisa
+            var nuevos = productos.Select(p =>
+            {
+                var b = new BotonKexi($"{p.Nombre}\n{Clp.Formatear(p.PrecioVenta)}{(p.EsPeso ? " el kilo" : "")}", 0)
+                {
+                    Size = new Size(Estilo.Px(150), Estilo.Px(56)), Margin = new Padding(0, 0, Estilo.Px(6), Estilo.Px(6)),
+                    TabStop = false, AutoEllipsis = true, Font = Estilo.Chica
+                };
+                b.Click += (s, e) =>
+                {
+                    _grilla.EndEdit();
+                    Producto actual = null; // se lee de nuevo: el precio o el stock pueden haber cambiado
+                    if (!Ui.Intentar(this, () => actual = ProductoRepo.Obtener(p.Id))) return;
+                    if (actual == null || !actual.Activo) Avisar($"\"{p.Nombre}\" ya no está disponible.", true);
+                    else Agregar(actual, null, 1, pesoIndicado: false);
+                };
+                return (Control)b;
+            }).ToArray();
+
+            _botones.SuspendLayout();
+            foreach (var viejo in _botones.Controls.Cast<Control>().ToList()) viejo.Dispose();
+            _botones.Controls.AddRange(nuevos);
+            _botones.Height = Estilo.Px(nuevos.Length > 5 ? 134 : 72); // hasta dos filas a la vista; el resto, con la barra
+            _botones.Visible = nuevos.Length > 0;
+            _botones.ResumeLayout();
         }
 
         private static BotonKexi BotonLateral(string texto, int alto) =>
@@ -388,7 +425,8 @@ namespace Kexi.App
             if (Ui.Intentar(this, () => { completa = VentaRepo.Obtener(venta.Id); negocio = ConfigNegocio.Datos(); }) && completa != null)
                 using (var f = ComprobanteForm.DeVenta(completa, negocio, recienVendida: true)) f.ShowDialog(this);
             else // se cortó la red después de guardar: que nadie la cobre de nuevo ni se quede sin saber el vuelto
-                Ui.Info(this, $"La venta N° {venta.Folio:000000} SÍ quedó guardada.\n\nVuelto: {Clp.Formatear(venta.Vuelto)}\n\nEl comprobante lo puede ver después en Ventas realizadas (F4).");
+                Ui.Info(this, $"La venta N° {venta.Folio:000000} SÍ quedó guardada.\n\nVuelto: {Clp.Formatear(venta.Vuelto)}\n\nEl comprobante lo puede ver después en Ventas y devoluciones (F4).");
+            CargarBotones();
             _txtEscanear.Focus();
         }
     }
@@ -399,14 +437,15 @@ namespace Kexi.App
         private readonly Venta _venta;
         private readonly long _total;
         private readonly TextBox _efectivo = Ui.TextoPesos(), _debito = Ui.TextoPesos(), _credito = Ui.TextoPesos(), _transferencia = Ui.TextoPesos();
-        private readonly Label _lblResultado = new Label { Height = 78, Font = new Font("Segoe UI", 15f, FontStyle.Bold), TextAlign = ContentAlignment.MiddleCenter };
+        private readonly Label _lblResultado = new Label { Height = 84, Font = new Font("Segoe UI", 18f, FontStyle.Bold), TextAlign = ContentAlignment.MiddleCenter };
         private readonly Button _btnOk = Ui.Boton("Confirmar (Enter)", 160);
+        private bool _sumandoBilletes;
 
         public CobroForm(Venta venta)
         {
             _venta = venta;
             _total = venta.Lineas.Sum(l => l.Total) - venta.Descuento;
-            Ui.EstiloDialogo(this, "Cobrar", 520, 460);
+            Ui.EstiloDialogo(this, "Cobrar", 540, 560);
 
             var t = Ui.Tabla(190);
             Ui.Completo(t, new Label { Text = Clp.Formatear(_total), Font = new Font("Segoe UI", 28f, FontStyle.Bold), ForeColor = Estilo.Primario, Height = 64, TextAlign = ContentAlignment.MiddleCenter });
@@ -418,17 +457,27 @@ namespace Kexi.App
                 txt.TextChanged += (s, e) => Calcular(out _);
                 txt.Enter += (s, e) => BeginInvoke((Action)txt.SelectAll);
             }
-            var billetes = new FlowLayoutPanel { AutoSize = true, WrapContents = false };
-            var exacto = Ui.Boton("Exacto", 76);
-            exacto.Click += (s, e) => Poner(_efectivo, AEfectivo());
-            billetes.Controls.Add(exacto);
-            foreach (var b in new long[] { 5000, 10000, 20000 })
+            // Se toca cada billete que entrega el cliente y se van sumando. Escribir el monto a mano empieza de nuevo.
+            var billetes = new TableLayoutPanel { Height = 92, ColumnCount = 4, RowCount = 2 };
+            for (int i = 0; i < 4; i++) billetes.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 25));
+            for (int i = 0; i < 2; i++) billetes.RowStyles.Add(new RowStyle(SizeType.Percent, 50));
+            void Billete(string texto, Action accion)
             {
-                var btn = Ui.Boton(Clp.Formatear(b), 84);
-                btn.Click += (s, e) => Poner(_efectivo, b);
-                billetes.Controls.Add(btn);
+                var b = new BotonKexi(texto, 0) { Dock = DockStyle.Fill, Margin = new Padding(3), TabStop = false, Font = Estilo.Subtitulo };
+                b.Click += (s, e) => accion();
+                billetes.Controls.Add(b);
             }
-            Ui.Completo(t, billetes).Margin = new Padding(116, 2, 0, 2);
+            Billete("Exacto", () => Poner(_efectivo, AEfectivo()));
+            foreach (var b in new long[] { 1000, 2000, 5000, 10000, 20000 })
+                Billete(Clp.Formatear(b), () =>
+                {
+                    long antes = _sumandoBilletes ? Valor(_efectivo) : 0;
+                    Poner(_efectivo, antes + b);
+                    _sumandoBilletes = true;
+                });
+            Billete("Borrar", () => { _efectivo.Clear(); _efectivo.Focus(); });
+            _efectivo.TextChanged += (s, e) => _sumandoBilletes = false;
+            Ui.Completo(t, billetes);
             Ui.Completo(t, _lblResultado);
 
             var btnCancelar = Ui.Boton("Volver (Esc)");

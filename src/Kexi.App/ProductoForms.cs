@@ -113,6 +113,7 @@ namespace Kexi.App
         private readonly NumericUpDown _numCosto = Ui.Pesos();
         private readonly NumericUpDown _numPrecio = Ui.Pesos();
         private readonly CheckBox _chkIva = new CheckBox { Text = "Afecto a IVA", AutoSize = true };
+        private readonly CheckBox _chkBoton = new CheckBox { Text = "Mostrar como botón en el punto de venta", AutoSize = true, Margin = new Padding(24, 3, 3, 3) };
         private readonly NumericUpDown _numMinimo = Ui.Cantidad(0);
         private readonly Label _lblCalculo = new Label { AutoSize = true, ForeColor = Estilo.TextoSuave };
         private readonly Label _lblStock = new Label { AutoSize = true, ForeColor = Estilo.TextoSuave };
@@ -137,7 +138,9 @@ namespace Kexi.App
             Ui.Campo(t, "Se vende:", _cboTipo);
             Ui.Campo(t, "Costo neto (sin IVA):", _numCosto);
             Ui.Campo(t, "Precio venta (con IVA):", _numPrecio);
-            Ui.Campo(t, "", _chkIva);
+            var opciones = new FlowLayoutPanel { AutoSize = true, WrapContents = false };
+            opciones.Controls.AddRange(new Control[] { _chkIva, _chkBoton });
+            Ui.Campo(t, "", opciones);
             Ui.Completo(t, _lblCalculo).Margin = new Padding(160, 0, 3, 6);
             Ui.Campo(t, "Stock mínimo:", _numMinimo);
             Ui.Completo(t, _lblStock).Margin = new Padding(160, 0, 3, 6);
@@ -223,6 +226,7 @@ namespace Kexi.App
             _numCosto.Value = Math.Min(_p.Costo, (long)_numCosto.Maximum);
             _numPrecio.Value = Math.Min(_p.PrecioVenta, (long)_numPrecio.Maximum);
             _chkIva.Checked = _p.AfectoIva;
+            _chkBoton.Checked = _p.BotonVenta;
             _numMinimo.Value = Math.Min(_p.StockMinimo, _numMinimo.Maximum);
             _lblStock.Text = _p.Id == 0
                 ? "El stock se ingresa después de guardar, en Inventario → Entrada de mercadería (F6)."
@@ -317,6 +321,7 @@ namespace Kexi.App
                 PrecioVenta = (long)_numPrecio.Value,
                 AfectoIva = _chkIva.Checked,
                 StockMinimo = _numMinimo.Value,
+                BotonVenta = _chkBoton.Checked,
                 Activo = _p.Activo,
                 Codigos = codigos
             };
