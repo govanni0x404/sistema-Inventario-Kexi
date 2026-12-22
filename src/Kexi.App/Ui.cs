@@ -1,6 +1,7 @@
 using System;
 using System.Drawing;
 using System.Globalization;
+using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Windows.Forms;
@@ -160,6 +161,44 @@ namespace Kexi.App
             TextAlign = ContentAlignment.MiddleRight, Padding = new Padding(0, 0, 6, 0)
         };
 
+        /// <summary>
+        /// Tema oscuro: pinta las casillas de Windows, que por sí solas son siempre blancas.
+        /// Lo que se agregue después a la ventana también queda pintado.
+        /// </summary>
+        public static void Oscurecer(Control c)
+        {
+            switch (c)
+            {
+                case TextBoxBase t:
+                    t.BorderStyle = BorderStyle.FixedSingle;
+                    break;
+                case NumericUpDown n:
+                    n.BorderStyle = BorderStyle.FixedSingle;
+                    n.BackColor = Estilo.Campo;
+                    n.ForeColor = Estilo.Texto;
+                    return; // por dentro tiene su propia casilla
+                case ComboBox l:
+                    l.FlatStyle = FlatStyle.Flat;
+                    break;
+                case GroupBox g:
+                    g.ForeColor = Estilo.Texto;
+                    break;
+                case DataGridView _:
+                    return;
+            }
+            if (c is TextBoxBase || c is ComboBox) { c.BackColor = Estilo.Campo; c.ForeColor = Estilo.Texto; }
+            foreach (Control hijo in c.Controls) Oscurecer(hijo);
+            c.ControlAdded += (s, e) => Oscurecer(e.Control);
+        }
+
+        /// <summary>Imagen guardada en la base de datos; null si no hay o no se puede leer.</summary>
+        public static Image Imagen(byte[] datos)
+        {
+            if (datos == null) return null;
+            try { return new Bitmap(new MemoryStream(datos)); }
+            catch (ArgumentException) { return null; }
+        }
+
         /// <summary>Evita el parpadeo de las grillas en equipos lentos.</summary>
         public static void DobleBuffer(Control c)
         {
@@ -173,16 +212,18 @@ namespace Kexi.App
                 Dock = DockStyle.Fill, ReadOnly = true, AllowUserToAddRows = false, AllowUserToDeleteRows = false,
                 AllowUserToResizeRows = false, SelectionMode = DataGridViewSelectionMode.FullRowSelect, MultiSelect = false,
                 RowHeadersVisible = false, AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill,
-                BackgroundColor = Color.White, BorderStyle = BorderStyle.None, StandardTab = true,
+                BackgroundColor = Estilo.Superficie, BorderStyle = BorderStyle.None, StandardTab = true,
                 ColumnHeadersHeightSizeMode = DataGridViewColumnHeadersHeightSizeMode.DisableResizing, ColumnHeadersHeight = Estilo.Px(34),
-                EnableHeadersVisualStyles = false, GridColor = Color.FromArgb(230, 233, 238),
+                EnableHeadersVisualStyles = false, GridColor = Estilo.LineaTabla,
                 CellBorderStyle = DataGridViewCellBorderStyle.SingleHorizontal, ColumnHeadersBorderStyle = DataGridViewHeaderBorderStyle.None
             };
             g.RowTemplate.Height = Estilo.Px(30);
             g.ColumnHeadersDefaultCellStyle.Font = Estilo.Negrita;
-            g.ColumnHeadersDefaultCellStyle.BackColor = Estilo.Actual.Suave;
-            g.ColumnHeadersDefaultCellStyle.SelectionBackColor = Estilo.Actual.Suave; // el título no se pinta al elegir una fila
+            g.ColumnHeadersDefaultCellStyle.BackColor = Estilo.Suave;
+            g.ColumnHeadersDefaultCellStyle.SelectionBackColor = Estilo.Suave; // el título no se pinta al elegir una fila
             g.ColumnHeadersDefaultCellStyle.ForeColor = g.ColumnHeadersDefaultCellStyle.SelectionForeColor = Estilo.Texto;
+            g.Font = g.DefaultCellStyle.Font = Estilo.Normal;
+            g.DefaultCellStyle.BackColor = Estilo.Superficie;
             g.DefaultCellStyle.ForeColor = Estilo.Texto;
             g.DefaultCellStyle.SelectionForeColor = Color.White;
             g.DefaultCellStyle.SelectionBackColor = Estilo.Primario;

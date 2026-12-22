@@ -150,7 +150,7 @@ namespace Kexi.App
         private readonly TextBox _txtMotivo = Ui.Texto(300);
         private readonly ComboBox _cboMedio = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList };
         private readonly CheckBox _chkStock = new CheckBox { Text = "Los productos vuelven al stock (desmarque si vienen dañados o vencidos)", AutoSize = true, Checked = true };
-        private readonly Label _lblTotal = new Label { AutoSize = true, Font = Estilo.Titulo, ForeColor = Estilo.Primario };
+        private readonly Label _lblTotal = new Label { AutoSize = true, Font = Estilo.Titulo, ForeColor = Estilo.Acento };
         private static readonly (string codigo, string nombre)[] Medios =
         {
             (MediosPago.Efectivo, "Efectivo"), (MediosPago.Debito, "Tarjeta de débito"), (MediosPago.Credito, "Tarjeta de crédito"), (MediosPago.Transferencia, "Transferencia")
@@ -180,7 +180,7 @@ namespace Kexi.App
             {
                 var fila = _grilla.Rows[_grilla.Rows.Add(l.Descripcion, Ui.FormatoCantidad(l.Cantidad, l.EsPeso), l.Devuelta > 0 ? Ui.FormatoCantidad(l.Devuelta, l.EsPeso) : "", "", "")];
                 fila.Tag = l;
-                if (l.Disponible <= 0) { fila.Cells[ColDevolver].ReadOnly = true; fila.DefaultCellStyle.ForeColor = Color.Gray; }
+                if (l.Disponible <= 0) { fila.Cells[ColDevolver].ReadOnly = true; fila.DefaultCellStyle.ForeColor = Estilo.Apagado; }
             }
 
             var arriba = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 50, Padding = new Padding(12, 6, 12, 4), WrapContents = false };
@@ -254,7 +254,7 @@ namespace Kexi.App
             }
             _lblTotal.Text = error ? "Revise las cantidades"
                 : "A devolver: " + Clp.Formatear(NotaCredito.MontoAEntregar(r.Sum(x => x.Monto), Medios[_cboMedio.SelectedIndex].codigo));
-            _lblTotal.ForeColor = error ? Estilo.Error : Estilo.Primario;
+            _lblTotal.ForeColor = error ? Estilo.Error : Estilo.Acento;
             return error ? null : r;
         }
 

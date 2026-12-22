@@ -95,7 +95,7 @@ namespace Kexi.App
             if (e.RowIndex >= _visibles.Count || (e.ColumnIndex != 1 && e.ColumnIndex != 7)) return;
             var estado = _visibles[e.RowIndex].Estado;
             if (estado == EstadoImportacion.Error) e.CellStyle.ForeColor = Estilo.Error;
-            else if (e.ColumnIndex == 1) e.CellStyle.ForeColor = estado == EstadoImportacion.Nuevo ? Estilo.Ok : estado == EstadoImportacion.Actualiza ? Estilo.Primario : Estilo.TextoSuave;
+            else if (e.ColumnIndex == 1) e.CellStyle.ForeColor = estado == EstadoImportacion.Nuevo ? Estilo.Ok : estado == EstadoImportacion.Actualiza ? Estilo.Acento : Estilo.TextoSuave;
         }
 
         private int Cuantas(EstadoImportacion e) => _planilla.Filas.Count(f => f.Estado == e);

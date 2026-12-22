@@ -27,7 +27,7 @@ namespace Kexi.App
         /// <summary>true si el usuario eligió "Cerrar sesión" (volver al login en vez de salir).</summary>
         public bool CerrarSesionSolicitada { get; private set; }
 
-        /// <summary>true si hay que abrir de nuevo esta ventana sin pedir la clave (cambió los colores).</summary>
+        /// <summary>true si hay que abrir de nuevo esta ventana sin pedir la clave (cambió la apariencia).</summary>
         public bool ReabrirSolicitado { get; private set; }
 
         public MainForm(ConfigEquipo cfg)
@@ -38,6 +38,7 @@ namespace Kexi.App
             WindowState = FormWindowState.Maximized;
             MinimumSize = new Size(800, 600);
             BackColor = Estilo.Fondo;
+            ForeColor = Estilo.Texto;
             KeyPreview = true;
 
             _inicio = new InicioPanel(_cfg.NombreEquipo, () => Abrir(new CajaForm()), () => Abrir(new ProductosForm(soloStockBajo: true)),
@@ -135,7 +136,7 @@ namespace Kexi.App
                 config.Add(Item("Conexión a la base de datos...", Keys.None, AbrirConfigConexion));
                 config.Add(new ToolStripSeparator());
             }
-            config.Add(Item("Colores...", Keys.None, ElegirColores));
+            config.Add(Item("Apariencia...", Keys.None, ElegirApariencia));
             config.Add(Item("Cambiar mi clave...", Keys.None, () => Abrir(new CambiarClaveForm(u, forzado: false))));
             config.Add(Item("Salir de Kexi", Keys.None, Close));
             opciones.Add(Grupo("Configuración", Icono.Ajustes, config));
@@ -159,7 +160,7 @@ namespace Kexi.App
             void Agregar(string nombre, string detalle, Icono icono, Keys tecla, Action accion)
             {
                 var t = new Tarjeta("Tecla " + tecla, icono, accion);
-                t.Mostrar(nombre, detalle, Estilo.Primario);
+                t.Mostrar(nombre, detalle, Estilo.Acento);
                 r.Add(t);
             }
             if (Sesion.Usuario.PuedeVender)
@@ -187,6 +188,7 @@ namespace Kexi.App
         private BotonMenu Grupo(string texto, Icono icono, List<ToolStripItem> items)
         {
             var lista = new ContextMenuStrip { Font = Estilo.Normal, ShowImageMargin = false };
+            if (Estilo.Oscuro) lista.Renderer = new MenuOscuro();
             lista.Items.AddRange(items.ToArray());
             BotonMenu b = null;
             b = new BotonMenu(texto, icono, "›", () => lista.Show(b, new Point(b.Width, 0)));
@@ -213,9 +215,9 @@ namespace Kexi.App
             return true;
         }
 
-        private void ElegirColores()
+        private void ElegirApariencia()
         {
-            using (var f = new ColoresForm())
+            using (var f = new AparienciaForm())
                 if (f.ShowDialog(this) != DialogResult.OK) return;
             ReabrirSolicitado = true;
             Close();
@@ -237,6 +239,7 @@ namespace Kexi.App
         private StatusStrip CrearBarraEstado()
         {
             var barra = new StatusStrip { Font = Estilo.Normal, SizingGrip = false, ShowItemToolTips = true };
+            if (Estilo.Oscuro) { barra.Renderer = new MenuOscuro(); barra.BackColor = Estilo.Superficie; barra.ForeColor = Estilo.Texto; }
             var espacio = new ToolStripStatusLabel { Spring = true };
             _lblUsuario.Text = $"Usuario: {Sesion.Usuario.Nombre} ({Roles.Nombre(Sesion.Usuario.Rol)})";
             _lblUsuario.Margin = new Padding(20, 0, 0, 0);

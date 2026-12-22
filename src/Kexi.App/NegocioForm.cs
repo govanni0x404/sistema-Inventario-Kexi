@@ -1,3 +1,4 @@
+using System.Drawing;
 using System.Globalization;
 using System.Windows.Forms;
 using Kexi.Core;
@@ -10,7 +11,7 @@ namespace Kexi.App
     {
         public NegocioForm()
         {
-            Ui.EstiloDialogo(this, "Datos del negocio", 560, 420);
+            Ui.EstiloDialogo(this, "Datos del negocio", 610, 510);
             var t = Ui.Tabla(190);
             var nombre = Ui.Campo(t, "Nombre del negocio:", Ui.Texto(100));
             var rut = Ui.Campo(t, "RUT:", Ui.Texto(12));
@@ -20,6 +21,29 @@ namespace Kexi.App
             var iva = Ui.Campo(t, "IVA (%):", new NumericUpDown { Minimum = 0, Maximum = 50, DecimalPlaces = 0 });
             var sinStock = Ui.Campo(t, "Vender sin stock:", new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList });
             var pie = Ui.Campo(t, "Mensaje al pie del comprobante:", Ui.Texto(200));
+            var muestra = new PictureBox { Size = new Size(130, 72), SizeMode = PictureBoxSizeMode.Zoom, BackColor = Color.White, BorderStyle = BorderStyle.FixedSingle, Margin = new Padding(3) };
+            var btnLogo = Ui.Boton("Elegir archivo...");
+            var btnSinLogo = Ui.Boton("Quitar", 80);
+            var filaLogo = new FlowLayoutPanel { AutoSize = true, WrapContents = false };
+            filaLogo.Controls.AddRange(new Control[] { muestra, btnLogo, btnSinLogo });
+            Ui.Campo(t, "Logo (inicio y comprobante):", filaLogo);
+            byte[] logo = null;
+            bool logoCambiado = false;
+            void MostrarLogo(byte[] nuevo)
+            {
+                logo = nuevo;
+                var anterior = muestra.Image;
+                muestra.Image = Ui.Imagen(nuevo);
+                anterior?.Dispose();
+                btnSinLogo.Enabled = nuevo != null;
+            }
+            btnSinLogo.Enabled = false;
+            btnSinLogo.Click += (s, e) => { MostrarLogo(null); logoCambiado = true; };
+            btnLogo.Click += (s, e) =>
+            {
+                using (var d = new OpenFileDialog { Title = "Elegir el logo", Filter = "Imágenes|*.png;*.jpg;*.jpeg;*.bmp;*.gif" })
+                    if (d.ShowDialog(this) == DialogResult.OK && Ui.Intentar(this, () => MostrarLogo(LogoRepo.Preparar(d.FileName)))) logoCambiado = true;
+            };
             sinStock.Items.AddRange(new object[] { "Bloquear la venta", "Permitir, mostrando un aviso" });
 
             Ui.Intentar(this, () =>
@@ -32,6 +56,7 @@ namespace Kexi.App
                 iva.Value = decimal.Parse(ConfigNegocio.Obtener("IVA_PORCENTAJE", "19"), CultureInfo.InvariantCulture);
                 sinStock.SelectedIndex = ConfigNegocio.Obtener("PERMITIR_VENTA_SIN_STOCK", "NO") == "SI" ? 1 : 0;
                 pie.Text = ConfigNegocio.Obtener("MENSAJE_PIE_COMPROBANTE");
+                MostrarLogo(LogoRepo.Obtener());
             });
             rut.Leave += (s, e) => { if (Rut.EsValido(rut.Text)) rut.Text = Rut.Formatear(rut.Text); };
 
@@ -57,6 +82,7 @@ namespace Kexi.App
                     ConfigNegocio.Guardar("IVA_PORCENTAJE", ((int)iva.Value).ToString(CultureInfo.InvariantCulture));
                     ConfigNegocio.Guardar("PERMITIR_VENTA_SIN_STOCK", sinStock.SelectedIndex == 1 ? "SI" : "NO");
                     ConfigNegocio.Guardar("MENSAJE_PIE_COMPROBANTE", pie.Text.Trim());
+                    if (logoCambiado) LogoRepo.Guardar(logo);
                 }))
                 {
                     DialogResult = DialogResult.OK;

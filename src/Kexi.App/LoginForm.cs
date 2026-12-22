@@ -15,7 +15,8 @@ namespace Kexi.App
 
         public Usuario UsuarioIngresado { get; private set; }
 
-        public LoginForm(string nombreNegocio)
+        /// <param name="logo">Imagen del negocio, o null.</param>
+        public LoginForm(string nombreNegocio, byte[] logo = null)
         {
             Text = "Kexi - Iniciar sesión";
             Font = Estilo.Normal;
@@ -50,6 +51,13 @@ namespace Kexi.App
             Controls.Add(col);
             Controls.Add(version);
             Controls.Add(franja);
+            var imagen = Ui.Imagen(logo);
+            if (imagen != null)
+            {
+                // Siempre sobre blanco: casi todos los logos se hacen para papel
+                Controls.Add(new PictureBox { Image = imagen, SizeMode = PictureBoxSizeMode.Zoom, Dock = DockStyle.Top, Height = 110, BackColor = Color.White, Padding = new Padding(12) });
+                ClientSize = new Size(ClientSize.Width, ClientSize.Height + 110);
+            }
 
             AcceptButton = btnEntrar;
             CancelButton = btnSalir;

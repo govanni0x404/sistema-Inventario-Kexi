@@ -22,7 +22,8 @@ namespace Kexi.Data
         public static DatosNegocio Datos() => new DatosNegocio
         {
             Nombre = Obtener("NEGOCIO_NOMBRE", "Mi Negocio"), Rut = Obtener("NEGOCIO_RUT"), Giro = Obtener("NEGOCIO_GIRO"),
-            Direccion = Obtener("NEGOCIO_DIRECCION"), Telefono = Obtener("NEGOCIO_TELEFONO"), MensajePie = Obtener("MENSAJE_PIE_COMPROBANTE")
+            Direccion = Obtener("NEGOCIO_DIRECCION"), Telefono = Obtener("NEGOCIO_TELEFONO"), MensajePie = Obtener("MENSAJE_PIE_COMPROBANTE"),
+            Logo = LogoRepo.ParaTicket(LogoRepo.Obtener())
         };
 
         public static void Guardar(string clave, string valor)

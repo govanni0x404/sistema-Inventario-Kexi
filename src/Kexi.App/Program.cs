@@ -42,7 +42,7 @@ namespace Kexi.App
                     cfg = ConfigEquipo.Cargar();
                 }
 
-                Estilo.Usar(cfg.Colores);
+                Estilo.Usar(cfg.Colores, cfg.TemaOscuro, cfg.TamanoLetra);
                 if (!Conectar(ref cfg)) return;
                 ConfigEquipo.Actual = cfg;
                 Db.EsperarResultado = ComprobandoForm.Esperar;
@@ -53,8 +53,10 @@ namespace Kexi.App
                     string negocio;
                     try { negocio = ConfigNegocio.Obtener("NEGOCIO_NOMBRE", "Mi Negocio"); }
                     catch { negocio = ""; }
+                    byte[] logo = null;
+                    try { logo = LogoRepo.Obtener(); } catch { } // sin logo se entra igual
 
-                    using (var login = new LoginForm(negocio))
+                    using (var login = new LoginForm(negocio, logo))
                     {
                         if (login.ShowDialog() != DialogResult.OK) return;
                         Sesion.Usuario = login.UsuarioIngresado;

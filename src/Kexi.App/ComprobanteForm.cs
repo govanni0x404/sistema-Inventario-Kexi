@@ -1,8 +1,10 @@
 using System;
 using System.Drawing;
+using System.Drawing.Imaging;
 using System.Drawing.Printing;
 using System.Drawing.Text;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Windows.Forms;
 using Kexi.Core;
 using Kexi.Data;
@@ -26,6 +28,11 @@ namespace Kexi.App
             using (var grande = new Font("Consolas", Cuerpo * 2, FontStyle.Bold, GraphicsUnit.Millimeter))
             {
                 float y = 4f;
+                if (t.Logo != null && desde == 0)
+                {
+                    using (var logo = Imagen(t.Logo)) g.DrawImage(logo, (t.AnchoPapelMm - t.LogoAnchoMm) / 2f, y, t.LogoAnchoMm, t.LogoAltoMm);
+                    y += t.LogoAltoMm + Ticket.EspacioLogoMm;
+                }
                 for (int i = desde; i < t.Lineas.Count; i++)
                 {
                     var l = t.Lineas[i];
@@ -38,6 +45,20 @@ namespace Kexi.App
                 return t.Lineas.Count;
             }
         }
+
+        private static Bitmap Imagen(ImagenTicket i)
+        {
+            var b = new Bitmap(i.Ancho, i.Alto, PixelFormat.Format24bppRgb);
+            var datos = b.LockBits(new Rectangle(0, 0, i.Ancho, i.Alto), ImageLockMode.WriteOnly, PixelFormat.Format24bppRgb);
+            var fila = new byte[i.Ancho * 3];
+            for (int y = 0; y < i.Alto; y++)
+            {
+                for (int x = 0; x < i.Ancho; x++) fila[x * 3] = fila[x * 3 + 1] = fila[x * 3 + 2] = i.Gris[y * i.Ancho + x];
+                Marshal.Copy(fila, 0, datos.Scan0 + y * datos.Stride, fila.Length);
+            }
+            b.UnlockBits(datos);
+            return b;
+        }
     }
 
     /// <summary>Vista previa del comprobante: guardar en PDF, imprimir o solo cerrar (Enter o Esc).</summary>
@@ -46,7 +67,7 @@ namespace Kexi.App
         private const float Zoom = 1.45f;
         private readonly Func<int, Ticket> _armar;
         private readonly string _archivo;
-        private readonly Panel _fondo = new Panel { Dock = DockStyle.Fill, AutoScroll = true, BackColor = Color.FromArgb(150, 155, 163) };
+        private readonly Panel _fondo = new Panel { Dock = DockStyle.Fill, AutoScroll = true, BackColor = Estilo.Oscuro ? Estilo.Fondo : Color.FromArgb(150, 155, 163) };
         private readonly PictureBox _papel = new PictureBox { BackColor = Color.White, SizeMode = PictureBoxSizeMode.AutoSize };
         private readonly RadioButton _rb58 = new RadioButton { Text = "58 mm", AutoSize = true, Margin = new Padding(6, 6, 3, 3) };
         private readonly RadioButton _rb80 = new RadioButton { Text = "80 mm", AutoSize = true, Margin = new Padding(6, 6, 3, 3) };
@@ -96,7 +117,7 @@ namespace Kexi.App
                 Controls.Add(new Label
                 {
                     Dock = DockStyle.Top, Height = 64, Font = Estilo.Titulo, TextAlign = ContentAlignment.MiddleCenter,
-                    ForeColor = Color.White, BackColor = Estilo.Ok,
+                    ForeColor = Color.White, BackColor = Estilo.OkFondo,
                     Text = aviso
                 });
             Controls.Add(Ui.BarraBotones(btnCerrar, btnPdf, btnImprimir));

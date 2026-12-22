@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+using System.Linq;
 using System.Windows.Forms;
 
 namespace Kexi.App
@@ -78,8 +79,17 @@ namespace Kexi.App
 
             KeyDown += (s, e) => TeclaPresionada(e, puedeEditar);
             Load += (s, e) => { ConstruirColumnas(); Recargar(); };
-            Shown += (s, e) => TxtBuscar.Focus();
+            Shown += (s, e) => { AjustarBusqueda(); TxtBuscar.Focus(); };
+            Resize += (s, e) => { if (Visible) AjustarBusqueda(); };
             FormClosed += (s, e) => _timerBusqueda.Dispose();
+        }
+
+        /// <summary>Con letra grande en una pantalla chica se achica la casilla de búsqueda, para que quepa el resto de la fila.</summary>
+        private void AjustarBusqueda()
+        {
+            int otros = PanelFiltros.Controls.Cast<Control>().Where(c => c != TxtBuscar && c.Visible).Sum(c => c.Width + c.Margin.Horizontal);
+            int libre = PanelFiltros.ClientSize.Width - PanelFiltros.Padding.Horizontal - otros - TxtBuscar.Margin.Horizontal;
+            TxtBuscar.Width = Math.Max(Estilo.Px(120), Math.Min(Estilo.Px(320), libre));
         }
 
         // ---- Lo que define cada listado ----
@@ -158,7 +168,7 @@ namespace Kexi.App
         private void FormatearFila(object sender, DataGridViewCellFormattingEventArgs e)
         {
             if (e.RowIndex < 0 || e.RowIndex >= _items.Count) return;
-            if (!EsActivo(_items[e.RowIndex])) e.CellStyle.ForeColor = Color.Gray;
+            if (!EsActivo(_items[e.RowIndex])) e.CellStyle.ForeColor = Estilo.Apagado;
             else FormatearCelda(_items[e.RowIndex], e);
         }
 

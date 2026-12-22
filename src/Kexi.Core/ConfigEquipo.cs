@@ -27,6 +27,10 @@ namespace Kexi.Core
 
         /// <summary>Combinación de colores de este equipo (ver Estilo.Paletas).</summary>
         public string Colores { get; set; } = "AZUL";
+        public bool TemaOscuro { get; set; }
+        /// <summary>Tamaño de letra y de todo lo demás, en porcentaje: uno de <see cref="TamanosLetra"/>.</summary>
+        public int TamanoLetra { get; set; } = 100;
+        public static readonly int[] TamanosLetra = { 100, 110, 120 };
 
         /// <summary>Respaldo diario; solo lo hace la Caja principal.</summary>
         public bool RespaldoAutomatico { get; set; } = true;
@@ -77,6 +81,8 @@ namespace Kexi.Core
             if (valores.TryGetValue("NombreEquipo", out var n) && n.Length > 0) cfg.NombreEquipo = n;
             if (valores.TryGetValue("AnchoPapel", out var a) && a == "58") cfg.AnchoPapel = 58;
             if (valores.TryGetValue("Colores", out var co) && co.Length > 0) cfg.Colores = co;
+            if (valores.TryGetValue("Tema", out var te)) cfg.TemaOscuro = te == "OSCURO";
+            if (valores.TryGetValue("TamanoLetra", out var tl) && int.TryParse(tl, out var letra) && Array.IndexOf(TamanosLetra, letra) >= 0) cfg.TamanoLetra = letra;
             if (valores.TryGetValue("RespaldoAutomatico", out var ra)) cfg.RespaldoAutomatico = ra != "NO";
             if (valores.TryGetValue("CarpetaRespaldos", out var cr) && cr.Length > 0) cfg.CarpetaRespaldos = cr;
             if (valores.TryGetValue("CarpetaCopia", out var cc)) cfg.CarpetaCopia = cc;
@@ -97,6 +103,8 @@ namespace Kexi.Core
             sb.AppendLine($"NombreEquipo={NombreEquipo}");
             sb.AppendLine($"AnchoPapel={AnchoPapel}");
             sb.AppendLine($"Colores={Colores}");
+            sb.AppendLine($"Tema={(TemaOscuro ? "OSCURO" : "CLARO")}");
+            sb.AppendLine($"TamanoLetra={TamanoLetra}");
             sb.AppendLine($"RespaldoAutomatico={(RespaldoAutomatico ? "SI" : "NO")}");
             sb.AppendLine($"CarpetaRespaldos={CarpetaRespaldos}");
             sb.AppendLine($"CarpetaCopia={CarpetaCopia}");

@@ -155,7 +155,7 @@ namespace Kexi.App
             if (e.RowIndex == _filas.Count)
             {
                 e.CellStyle.Font = Estilo.Negrita;
-                e.CellStyle.BackColor = Estilo.Actual.Suave;
+                e.CellStyle.BackColor = Estilo.Suave;
             }
             var v = Fila(e.RowIndex)[e.ColumnIndex];
             if ((v is long l && l < 0) || (v is decimal d && d < 0)) e.CellStyle.ForeColor = Estilo.Error;

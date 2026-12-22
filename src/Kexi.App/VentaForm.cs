@@ -15,10 +15,10 @@ namespace Kexi.App
     internal class VentaForm : Ventana
     {
         private const int ColCantidad = 1, ColDescuento = 3, ColTotal = 4;
-        private static readonly Font FuenteTotal = new Font("Segoe UI", 36f, FontStyle.Bold);
+        private static Font FuenteTotal => Estilo.Fuente(36f, FontStyle.Bold);
 
         private readonly SesionCaja _sesion;
-        private readonly TextBox _txtEscanear = new TextBox { MaxLength = 150, Dock = DockStyle.Fill, Font = new Font("Segoe UI", 15f) };
+        private readonly TextBox _txtEscanear = new TextBox { MaxLength = 150, Dock = DockStyle.Fill, Font = Estilo.Fuente(15f) };
         private readonly DataGridView _grilla = Ui.Grilla();
         private readonly Label _lblAviso = new Label { Dock = DockStyle.Bottom, Height = 34, TextAlign = ContentAlignment.MiddleLeft, Font = Estilo.Negrita, Padding = new Padding(8, 0, 0, 0) };
         private readonly Label _lblTotal = new Label { Dock = DockStyle.Fill, Font = FuenteTotal, ForeColor = Color.White, TextAlign = ContentAlignment.MiddleRight };
@@ -44,10 +44,10 @@ namespace Kexi.App
             BackColor = Estilo.Fondo;
 
             // ---- Derecha: total y botones ----
-            var derecha = new Panel { Dock = DockStyle.Right, Width = 350, Padding = new Padding(14), BackColor = Color.White };
+            var derecha = new Panel { Dock = DockStyle.Right, Width = 350, Padding = new Padding(14), BackColor = Estilo.Superficie };
             var btnCobrar = BotonLateral("COBRAR (F12)", 64);
             btnCobrar.Aspecto = Aspecto.Cobrar;
-            btnCobrar.Font = new Font("Segoe UI", 15f, FontStyle.Bold);
+            btnCobrar.Font = Estilo.Fuente(15f, FontStyle.Bold);
             var btnDescuento = BotonLateral("Descuento general (F5)", 40);
             var btnCliente = BotonLateral("Cliente (F6)", 40);
             var btnBuscar = BotonLateral("Buscar producto (F4)", 40);
@@ -378,7 +378,7 @@ namespace Kexi.App
         private void Avisar(string texto, bool error)
         {
             _lblAviso.Text = texto;
-            _lblAviso.ForeColor = error ? Estilo.Error : Estilo.Primario;
+            _lblAviso.ForeColor = error ? Estilo.Error : Estilo.Acento;
             if (error) System.Media.SystemSounds.Exclamation.Play();
         }
 
@@ -437,7 +437,7 @@ namespace Kexi.App
         private readonly Venta _venta;
         private readonly long _total;
         private readonly TextBox _efectivo = Ui.TextoPesos(), _debito = Ui.TextoPesos(), _credito = Ui.TextoPesos(), _transferencia = Ui.TextoPesos();
-        private readonly Label _lblResultado = new Label { Height = 84, Font = new Font("Segoe UI", 18f, FontStyle.Bold), TextAlign = ContentAlignment.MiddleCenter };
+        private readonly Label _lblResultado = new Label { Height = 84, Font = Estilo.Fuente(18f, FontStyle.Bold), TextAlign = ContentAlignment.MiddleCenter };
         private readonly Button _btnOk = Ui.Boton("Confirmar (Enter)", 160);
         private bool _sumandoBilletes;
 
@@ -448,8 +448,8 @@ namespace Kexi.App
             Ui.EstiloDialogo(this, "Cobrar", 540, 560);
 
             var t = Ui.Tabla(190);
-            Ui.Completo(t, new Label { Text = Clp.Formatear(_total), Font = new Font("Segoe UI", 28f, FontStyle.Bold), ForeColor = Estilo.Primario, Height = 64, TextAlign = ContentAlignment.MiddleCenter });
-            var fuente = new Font("Segoe UI", 13f);
+            Ui.Completo(t, new Label { Text = Clp.Formatear(_total), Font = Estilo.Fuente(28f, FontStyle.Bold), ForeColor = Estilo.Acento, Height = 64, TextAlign = ContentAlignment.MiddleCenter });
+            var fuente = Estilo.Fuente(13f);
             foreach (var (etiqueta, txt) in new[] { ("Efectivo recibido (F1):", _efectivo), ("Débito (F2):", _debito), ("Crédito (F3):", _credito), ("Transferencia (F4):", _transferencia) })
             {
                 txt.Font = fuente;

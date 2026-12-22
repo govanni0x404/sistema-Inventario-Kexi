@@ -14,8 +14,15 @@ namespace Kexi.App
     /// </summary>
     internal class Ventana : Form
     {
+        public Ventana()
+        {
+            BackColor = Estilo.Fondo;
+            ForeColor = Estilo.Texto;
+        }
+
         protected override void OnLoad(EventArgs e)
         {
+            if (Estilo.Oscuro) Ui.Oscurecer(this);
             float f = Estilo.Px(100) / 100f;
             if (f > 1) Escalar(f);
             base.OnLoad(e);
@@ -83,15 +90,15 @@ namespace Kexi.App
         private void Aplicar()
         {
             bool normal = _aspecto == Aspecto.Normal || !Enabled;
-            BackColor = !Enabled ? Estilo.Fondo : _aspecto == Aspecto.Cobrar ? Estilo.Ok : normal ? Estilo.Superficie : Estilo.Primario;
+            BackColor = !Enabled ? Estilo.Fondo : _aspecto == Aspecto.Cobrar ? Estilo.OkFondo : normal ? Estilo.Superficie : Estilo.Primario;
             ForeColor = !Enabled ? Estilo.Apagado : normal ? Estilo.Texto : Color.White;
             FlatAppearance.BorderSize = normal ? 1 : 0;
             FlatAppearance.BorderColor = Estilo.Borde;
-            FlatAppearance.MouseOverBackColor = _aspecto == Aspecto.Cobrar ? Estilo.OkResalte : normal ? Estilo.Actual.Suave : Estilo.Actual.PrimarioResalte;
+            FlatAppearance.MouseOverBackColor = _aspecto == Aspecto.Cobrar ? Estilo.OkResalte : normal ? Estilo.Suave : Estilo.Actual.PrimarioResalte;
             FlatAppearance.MouseDownBackColor = FlatAppearance.MouseOverBackColor;
             var icono = _icono == 0 ? Icono.Ninguno : Iconos.Para(Text);
             Image = icono == Icono.Ninguno ? null
-                : Iconos.Obtener(icono, !Enabled ? Estilo.Apagado : normal ? Estilo.Primario : Color.White, _icono);
+                : Iconos.Obtener(icono, !Enabled ? Estilo.Apagado : normal ? Estilo.Acento : Color.White, _icono);
         }
     }
 
@@ -147,7 +154,7 @@ namespace Kexi.App
     /// <summary>Recuadro del inicio con un dato grande. Si tiene acción, se puede hacer clic.</summary>
     internal class Tarjeta : Control
     {
-        private static readonly Font FuenteValor = new Font("Segoe UI", 18f, FontStyle.Bold);
+        private readonly Font _fuenteValor = Estilo.Fuente(18f, FontStyle.Bold);
         private readonly Icono _icono;
         private string _valor = "...", _detalle = "";
         private Color _color = Estilo.Texto;
@@ -180,12 +187,12 @@ namespace Kexi.App
         {
             var g = e.Graphics;
             g.Clear(Estilo.Superficie);
-            using (var p = new Pen(_encima ? Estilo.Primario : Estilo.Borde)) g.DrawRectangle(p, 0, 0, Width - 1, Height - 1);
+            using (var p = new Pen(_encima ? Estilo.Acento : Estilo.Borde)) g.DrawRectangle(p, 0, 0, Width - 1, Height - 1);
             int m = Estilo.Px(14), lado = Estilo.Px(20), ancho = Width - m * 2;
-            g.DrawImage(Iconos.Obtener(_icono, Estilo.Primario, lado), Width - m - lado, m, lado, lado);
+            g.DrawImage(Iconos.Obtener(_icono, Estilo.Acento, lado), Width - m - lado, m, lado, lado);
             const TextFormatFlags f = TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix;
             TextRenderer.DrawText(g, Text, Estilo.Normal, new Rectangle(m, m, ancho - lado, Estilo.Px(22)), Estilo.TextoSuave, f);
-            TextRenderer.DrawText(g, _valor, FuenteValor, new Rectangle(m - 2, Estilo.Px(36), ancho, Estilo.Px(38)), _color, f);
+            TextRenderer.DrawText(g, _valor, _fuenteValor, new Rectangle(m - 2, Estilo.Px(36), ancho, Estilo.Px(38)), _color, f);
             TextRenderer.DrawText(g, _detalle, Estilo.Chica, new Rectangle(m, Estilo.Px(78), ancho, Height - Estilo.Px(82)), Estilo.TextoSuave, f | TextFormatFlags.WordBreak);
         }
     }
@@ -263,7 +270,7 @@ namespace Kexi.App
                 int centroX = (int)(a.Left + paso * (i + 0.5f));
                 // Un día con más devoluciones que ventas queda sin barra; su monto se ve igual, en negativo
                 int alto = d.Valor <= 0 ? 0 : Math.Max(2, (int)(a.Height * (d.Valor / (double)max)));
-                using (var b = new SolidBrush(d.Hoy || i == _encima ? Estilo.Primario : Estilo.Actual.Medio))
+                using (var b = new SolidBrush(d.Hoy || i == _encima ? Estilo.Acento : Estilo.Barra))
                     g.FillRectangle(b, centroX - barra / 2, a.Bottom - alto, barra, alto);
                 var celda = new Rectangle((int)(centroX - paso / 2), a.Bottom - alto - Estilo.Px(24), (int)paso, Estilo.Px(22));
                 TextRenderer.DrawText(g, d.Monto, d.Hoy ? Estilo.Negrita : Estilo.Normal, celda, Estilo.Texto, centro);
@@ -277,6 +284,40 @@ namespace Kexi.App
         {
             if (disposing) _ayuda.Dispose();
             base.Dispose(disposing);
+        }
+    }
+
+    /// <summary>Listas del menú y barra de abajo en el tema oscuro (Windows las pinta siempre claras).</summary>
+    internal class MenuOscuro : ToolStripRenderer
+    {
+        private static void Llenar(Graphics g, Color c, Rectangle r)
+        {
+            using (var b = new SolidBrush(c)) g.FillRectangle(b, r);
+        }
+
+        protected override void OnRenderToolStripBackground(ToolStripRenderEventArgs e) => Llenar(e.Graphics, Estilo.Superficie, e.AffectedBounds);
+
+        protected override void OnRenderToolStripBorder(ToolStripRenderEventArgs e)
+        {
+            using (var p = new Pen(Estilo.Borde))
+                if (e.ToolStrip is StatusStrip) e.Graphics.DrawLine(p, 0, 0, e.ToolStrip.Width, 0);
+                else e.Graphics.DrawRectangle(p, 0, 0, e.ToolStrip.Width - 1, e.ToolStrip.Height - 1);
+        }
+
+        protected override void OnRenderMenuItemBackground(ToolStripItemRenderEventArgs e)
+        {
+            if (e.Item.Selected) Llenar(e.Graphics, Estilo.Primario, new Rectangle(2, 0, e.Item.Width - 4, e.Item.Height));
+        }
+
+        protected override void OnRenderItemText(ToolStripItemTextRenderEventArgs e)
+        {
+            if (e.Item is ToolStripMenuItem) e.TextColor = e.Item.Selected ? Color.White : Estilo.Texto;
+            base.OnRenderItemText(e);
+        }
+
+        protected override void OnRenderSeparator(ToolStripSeparatorRenderEventArgs e)
+        {
+            using (var p = new Pen(Estilo.Borde)) e.Graphics.DrawLine(p, 4, e.Item.Height / 2, e.Item.Width - 4, e.Item.Height / 2);
         }
     }
 }

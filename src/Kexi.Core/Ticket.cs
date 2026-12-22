@@ -9,6 +9,15 @@ namespace Kexi.Core
     public class DatosNegocio
     {
         public string Nombre = "", Rut = "", Giro = "", Direccion = "", Telefono = "", MensajePie = "";
+        /// <summary>Logo sobre fondo blanco, o null.</summary>
+        public ImagenTicket Logo;
+    }
+
+    /// <summary>Imagen en grises, un byte por punto (0 = negro, 255 = blanco), de arriba a abajo.</summary>
+    public class ImagenTicket
+    {
+        public int Ancho, Alto;
+        public byte[] Gris;
     }
 
     public class LineaTicket
@@ -32,7 +41,12 @@ namespace Kexi.Core
         public int AnchoPapelMm { get; }
         public int Columnas { get; }
         public float MargenMm => (AnchoPapelMm - Columnas * MmPorColumna) / 2f;
-        public float AltoMm => 8f + Lineas.Sum(l => l.Grande ? MmPorLinea * 2 : MmPorLinea);
+        public float AltoMm => 8f + (Logo == null ? 0 : LogoAltoMm + EspacioLogoMm) + Lineas.Sum(l => l.Grande ? MmPorLinea * 2 : MmPorLinea);
+        /// <summary>Va arriba, centrado, antes de la primera línea.</summary>
+        public ImagenTicket Logo { get; private set; }
+        public float LogoAnchoMm { get; private set; }
+        public float LogoAltoMm { get; private set; }
+        public const float EspacioLogoMm = 2f;
         public List<LineaTicket> Lineas { get; } = new List<LineaTicket>();
 
         private static readonly CultureInfo Chile = CultureInfo.GetCultureInfo("es-CL");
@@ -139,6 +153,14 @@ namespace Kexi.Core
 
         private void Encabezado(DatosNegocio n)
         {
+            if (n.Logo != null)
+            {
+                // Lo más grande que quepa en 18 mm de alto y el 70 % del ancho útil
+                float f = Math.Min(18f / n.Logo.Alto, Columnas * MmPorColumna * 0.7f / n.Logo.Ancho);
+                Logo = n.Logo;
+                LogoAnchoMm = n.Logo.Ancho * f;
+                LogoAltoMm = n.Logo.Alto * f;
+            }
             Centro(n.Nombre, negrita: true, grande: true);
             if (!string.IsNullOrWhiteSpace(n.Rut)) Centro("RUT: " + n.Rut);
             Centro(n.Giro);

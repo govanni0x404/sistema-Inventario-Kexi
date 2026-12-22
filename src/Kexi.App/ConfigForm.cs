@@ -103,6 +103,8 @@ namespace Kexi.App
             Clave = _txtClave.Text,
             AnchoPapel = _original.AnchoPapel,
             Colores = _original.Colores,
+            TemaOscuro = _original.TemaOscuro,
+            TamanoLetra = _original.TamanoLetra,
             RespaldoAutomatico = _original.RespaldoAutomatico,
             CarpetaRespaldos = _original.CarpetaRespaldos,
             CarpetaCopia = _original.CarpetaCopia,

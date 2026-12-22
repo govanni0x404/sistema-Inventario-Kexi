@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
+using System.IO.Compression;
 using System.Text;
 
 namespace Kexi.Core
@@ -21,8 +22,15 @@ namespace Kexi.Core
             float ancho = t.AnchoPapelMm * PtPorMm, alto = t.AltoMm * PtPorMm;
             float cuerpo = Ticket.MmPorColumna * PtPorMm / 0.6f; // en Courier cada letra mide 0,6 del tamaño
 
-            var c = new StringBuilder("BT\n");
+            var c = new StringBuilder();
             float y = alto - 4f * PtPorMm;
+            if (t.Logo != null)
+            {
+                y -= t.LogoAltoMm * PtPorMm;
+                c.Append($"q {N(t.LogoAnchoMm * PtPorMm)} 0 0 {N(t.LogoAltoMm * PtPorMm)} {N((ancho - t.LogoAnchoMm * PtPorMm) / 2)} {N(y)} cm /L Do Q\n");
+                y -= Ticket.EspacioLogoMm * PtPorMm;
+            }
+            c.Append("BT\n");
             foreach (var l in t.Lineas)
             {
                 float tam = l.Grande ? cuerpo * 2 : cuerpo;
@@ -39,11 +47,17 @@ namespace Kexi.Core
                 latin.GetBytes("<< /Type /Catalog /Pages 2 0 R >>"),
                 latin.GetBytes("<< /Type /Pages /Kids [3 0 R] /Count 1 >>"),
                 latin.GetBytes($"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {N(ancho)} {N(alto)}] " +
-                               "/Resources << /Font << /F1 4 0 R /F2 5 0 R >> >> /Contents 6 0 R >>"),
+                               $"/Resources << /Font << /F1 4 0 R /F2 5 0 R >>{(t.Logo == null ? "" : " /XObject << /L 7 0 R >>")} >> /Contents 6 0 R >>"),
                 latin.GetBytes("<< /Type /Font /Subtype /Type1 /BaseFont /Courier /Encoding /WinAnsiEncoding >>"),
                 latin.GetBytes("<< /Type /Font /Subtype /Type1 /BaseFont /Courier-Bold /Encoding /WinAnsiEncoding >>"),
                 Unir(latin.GetBytes($"<< /Length {contenido.Length} >>\nstream\n"), contenido, latin.GetBytes("\nendstream"))
             };
+            if (t.Logo != null)
+            {
+                var imagen = Comprimir(t.Logo.Gris);
+                objetos.Add(Unir(latin.GetBytes($"<< /Type /XObject /Subtype /Image /Width {t.Logo.Ancho} /Height {t.Logo.Alto} /ColorSpace /DeviceGray " +
+                    $"/BitsPerComponent 8 /Filter /FlateDecode /Length {imagen.Length} >>\nstream\n"), imagen, latin.GetBytes("\nendstream")));
+            }
 
             using (var ms = new MemoryStream())
             {
@@ -67,6 +81,21 @@ namespace Kexi.Core
         }
 
         private static string N(float v) => v.ToString("0.###", CultureInfo.InvariantCulture);
+
+        /// <summary>Formato zlib, el que pide PDF: dos bytes de cabecera, los datos y una suma de control.</summary>
+        private static byte[] Comprimir(byte[] datos)
+        {
+            using (var ms = new MemoryStream())
+            {
+                ms.WriteByte(0x78);
+                ms.WriteByte(0x9C);
+                using (var z = new DeflateStream(ms, CompressionMode.Compress, leaveOpen: true)) z.Write(datos, 0, datos.Length);
+                uint a = 1, b = 0;
+                foreach (var d in datos) { a = (a + d) % 65521; b = (b + a) % 65521; }
+                foreach (var v in new[] { b >> 8, b, a >> 8, a }) ms.WriteByte((byte)v);
+                return ms.ToArray();
+            }
+        }
 
         private static byte[] Unir(params byte[][] partes)
         {
