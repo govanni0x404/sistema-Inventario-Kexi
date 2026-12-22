@@ -7,6 +7,8 @@ namespace Kexi.Core
     public class TipoInventario
     {
         public const string Compra = "COMPRA";
+        /// <summary>Solo desde la pantalla de venta (CortesiaRepo).</summary>
+        public const string Cortesia = "CORTESIA";
         public const string Inicial = "INICIAL";
         public const string Devolucion = "DEVOLUCION";
         public const string Conteo = "CONTEO";

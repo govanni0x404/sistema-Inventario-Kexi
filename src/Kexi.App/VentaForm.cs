@@ -194,6 +194,7 @@ namespace Kexi.App
                 case Keys.F5: PedirDescuento(); return true;
                 case Keys.F6: ElegirCliente(); return true;
                 case Keys.F7: ElegirLista(); return true;
+                case Keys.F10: Regalar(); return true;
                 case Keys.Enter when _txtEscanear.Focused: AgregarDesdeTexto(); return true;
                 case Keys.Enter when _grilla.ContainsFocus:
                     _grilla.EndEdit();
@@ -636,6 +637,28 @@ namespace Kexi.App
             return true;
         }
 
+        /// <summary>Cortesía: sale del stock, no se cobra y no es una venta.</summary>
+        private void Regalar()
+        {
+            if (SoloPreventa || !Completa()) return;
+            var c = new Cortesia
+            {
+                BodegaId = _bodegaId ?? 0, ClienteId = _cliente?.Id, ClienteNombre = _cliente?.Nombre, PreventaId = _preventa?.Id, PreventaVersion = _preventa?.Version ?? 0,
+                Lineas = Lineas.Select(l => new LineaCortesia { ProductoId = l.ProductoId, Descripcion = l.Descripcion, Cantidad = l.UnidadesStock, ValorVenta = l.Bruto }).ToList()
+            };
+            using (var f = new CortesiaForm(c))
+                if (f.ShowDialog(this) != DialogResult.OK) { _txtEscanear.Focus(); return; }
+            Limpiar();
+            Avisar($"Cortesía N° {c.Folio:000000} guardada.", false);
+            Cortesia completa = null;
+            DatosNegocio negocio = null;
+            if (Ui.Intentar(this, () => { completa = CortesiaRepo.Obtener(c.Id); negocio = ConfigNegocio.Datos(); }))
+                using (var f = ComprobanteForm.DeCortesia(completa, negocio)) f.ShowDialog(this);
+            CargarBotones();
+            ContarPendientes();
+            _txtEscanear.Focus();
+        }
+
         private void Cobrar()
         {
             if (!Completa()) return;
@@ -645,7 +668,7 @@ namespace Kexi.App
             if (subtotal - venta.Descuento <= 0) { Avisar("El total debe ser mayor que $0.", true); return; }
 
             using (var f = new CobroForm(venta))
-                if (f.ShowDialog(this) != DialogResult.OK) { _txtEscanear.Focus(); return; }
+                if (f.ShowDialog(this) != DialogResult.OK) { if (f.EsRegalo) Regalar(); _txtEscanear.Focus(); return; }
 
             // La venta ya quedó guardada: limpiar antes de mostrar el comprobante
             Limpiar();
@@ -672,6 +695,8 @@ namespace Kexi.App
         private readonly Label _lblResultado = new Label { Height = 76, Font = Estilo.Fuente(18f, FontStyle.Bold), TextAlign = ContentAlignment.MiddleCenter };
         private readonly Button _btnOk = Ui.Boton("Confirmar (Enter)", 160);
         private bool _sumandoBilletes;
+        /// <summary>Se cerró sin cobrar porque lo van a regalar.</summary>
+        public bool EsRegalo { get; private set; }
 
         public CobroForm(Venta venta)
         {
@@ -733,7 +758,9 @@ namespace Kexi.App
             var btnCancelar = Ui.Boton("Volver (Esc)");
             btnCancelar.DialogResult = DialogResult.Cancel;
             Controls.Add(t);
-            Controls.Add(Ui.BarraBotones(_btnOk, btnCancelar));
+            var btnRegalar = Ui.Boton("Regalar (F10)", 130);
+            btnRegalar.Click += (s, e) => { EsRegalo = true; DialogResult = DialogResult.Cancel; };
+            Controls.Add(Ui.BarraBotones(_btnOk, btnCancelar, btnRegalar));
             AcceptButton = _btnOk;
             CancelButton = btnCancelar;
             _btnOk.Click += (s, e) => Confirmar();
@@ -754,6 +781,7 @@ namespace Kexi.App
         /// <summary>F1 a F4: pagar todo con ese medio (en efectivo, el monto exacto redondeado).</summary>
         protected override bool ProcessCmdKey(ref Message msg, Keys tecla)
         {
+            if (tecla == Keys.F10) { EsRegalo = true; DialogResult = DialogResult.Cancel; return true; }
             var destino = tecla == Keys.F1 ? _efectivo : tecla == Keys.F2 ? _debito : tecla == Keys.F3 ? _credito : tecla == Keys.F4 ? _transferencia : tecla == Keys.F5 ? _aCredito : null;
             if (destino == null || !destino.Enabled) return base.ProcessCmdKey(ref msg, tecla);
             foreach (var t in new[] { _efectivo, _debito, _credito, _transferencia, _aCredito }) if (t != destino) t.Clear();

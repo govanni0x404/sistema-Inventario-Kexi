@@ -268,6 +268,46 @@ namespace Kexi.Data
             return r;
         }
 
+        /// <summary>Lo que se regaló: cuánto costó y cuánto se habría cobrado.</summary>
+        public static Reporte Cortesias(DateTime desde, DateTime hasta)
+        {
+            var r = Nuevo("Cortesías", desde, hasta);
+            r.Columnas.AddRange(new[]
+            {
+                new ColumnaReporte("Fecha", TipoColumna.FechaHora, 16), new ColumnaReporte("N°", TipoColumna.Texto, 9), new ColumnaReporte("Motivo", TipoColumna.Texto, 24), new ColumnaReporte("Cliente", TipoColumna.Texto, 22),
+                new ColumnaReporte("Producto", TipoColumna.Texto, 34), new ColumnaReporte("Cantidad", TipoColumna.Cantidad, 10), new ColumnaReporte("Costo", TipoColumna.Pesos, 12),
+                new ColumnaReporte("Valor de venta", TipoColumna.Pesos, 13), new ColumnaReporte("Autorizó", TipoColumna.Texto, 18)
+            });
+            long costo = 0, valor = 0;
+            using (var cn = Db.Abrir())
+                foreach (var f in cn.Query<FilaCortesia>("SELECT h.FECHA, c.FOLIO, m.NOMBRE AS MOTIVO, k.NOMBRE AS CLIENTE, p.NOMBRE AS PRODUCTO, -d.CANTIDAD AS CANTIDAD, COALESCE(d.COSTO_UNITARIO, 0) AS COSTO, d.VALOR_VENTA, a.NOMBRE AS AUTORIZA " +
+                    "FROM CORTESIAS c JOIN INVENTARIO_DOCUMENTOS h ON h.ID = c.DOCUMENTO_ID JOIN MOTIVOS_CORTESIA m ON m.ID = c.MOTIVO_ID JOIN USUARIOS a ON a.ID = c.AUTORIZA_ID LEFT JOIN CLIENTES k ON k.ID = c.CLIENTE_ID " +
+                    "JOIN INVENTARIO_DETALLE d ON d.DOCUMENTO_ID = h.ID JOIN PRODUCTOS p ON p.ID = d.PRODUCTO_ID WHERE h.FECHA >= @desde AND h.FECHA < @hasta ORDER BY h.FECHA DESC, d.ID", new { desde = desde.Date, hasta = hasta.Date.AddDays(1) }))
+                {
+                    long c = Redondear(f.Cantidad * f.Costo);
+                    costo += c;
+                    valor += f.ValorVenta;
+                    r.Filas.Add(new object[] { f.Fecha, f.Folio.ToString("000000"), f.Motivo, f.Cliente, f.Producto, f.Cantidad, c, f.ValorVenta, f.Autoriza });
+                }
+            r.Totales = new object[] { null, "Total", null, null, null, null, costo, valor, null };
+            r.Notas.Add("Costo: neto (sin IVA), el que tenía el producto ese día. Valor de venta: lo que se habría cobrado, con IVA.");
+            r.Notas.Add("No suma a las ventas ni resta en la ganancia de los otros reportes. Un regalo puede pagar IVA: consúltelo con su contador.");
+            return r;
+        }
+
+        private class FilaCortesia
+        {
+            public DateTime Fecha { get; set; }
+            public int Folio { get; set; }
+            public string Motivo { get; set; }
+            public string Cliente { get; set; }
+            public string Producto { get; set; }
+            public decimal Cantidad { get; set; }
+            public long Costo { get; set; }
+            public long ValorVenta { get; set; }
+            public string Autoriza { get; set; }
+        }
+
         internal static Reporte Nuevo(string titulo, DateTime desde, DateTime hasta)
         {
             if (desde.Date > hasta.Date) throw new ValidacionException("La fecha \"Desde\" debe ser anterior a \"Hasta\".");

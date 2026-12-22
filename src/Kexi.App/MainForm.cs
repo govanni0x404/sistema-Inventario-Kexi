@@ -144,7 +144,8 @@ namespace Kexi.App
                     Item("Ventas por día", Keys.F5, () => Abrir(new ReportesForm(TipoReporte.VentasPorDia))),
                     Item("Productos más vendidos", Keys.None, () => Abrir(new ReportesForm(TipoReporte.ProductosMasVendidos))),
                     Item("Valor del inventario", Keys.None, () => Abrir(new ReportesForm(TipoReporte.ValorInventario))),
-                    Item("Mermas y pérdidas", Keys.None, () => Abrir(new ReportesForm(TipoReporte.Mermas)))
+                    Item("Mermas y pérdidas", Keys.None, () => Abrir(new ReportesForm(TipoReporte.Mermas))),
+                    Item("Cortesías (regalos)", Keys.None, () => Abrir(new ReportesForm(TipoReporte.Cortesias)))
                 };
                 if (u.EsAdmin)
                 {

@@ -85,6 +85,9 @@ namespace Kexi.App
             $"Nota de crédito N° {c.Folio:000000}", $"Nota-de-credito-{c.Folio:000000}.pdf", mm => Ticket.DeNotaCredito(c, n, mm),
             recienHecha ? "Devolver: " + Clp.Formatear(c.MontoDevuelto) : null, "Cerrar (Esc)");
 
+        public static ComprobanteForm DeCortesia(Cortesia c, DatosNegocio n) => new ComprobanteForm(
+            $"Cortesía N° {c.Folio:000000}", $"Cortesia-{c.Folio:000000}.pdf", mm => Ticket.DeCortesia(c, n, mm), "Regalo entregado", "Cerrar (Esc)");
+
         public static ComprobanteForm DeAbono(Abono a, DatosNegocio n, bool recien) => new ComprobanteForm(
             $"Abono N° {a.Folio:000000}", $"Abono-{a.Folio:000000}.pdf", mm => Ticket.DeAbono(a, n, mm),
             recien ? "Queda debiendo " + Clp.Formatear(a.SaldoDespues) : null, "Cerrar (Esc)");

@@ -185,6 +185,32 @@ namespace Kexi.Core
             return t;
         }
 
+        public static Ticket DeCortesia(Cortesia c, DatosNegocio n, int anchoPapelMm)
+        {
+            var t = new Ticket(anchoPapelMm);
+            t.Encabezado(n);
+            t.Centro("ENTREGA POR CORTESÍA", negrita: true);
+            t.Centro("N° " + c.Folio.ToString("000000"), negrita: true);
+            t.Centro("No válida como documento tributario");
+            t.Separador();
+            t.Par("Fecha:", c.Fecha.ToString("dd-MM-yyyy HH:mm", CultureInfo.InvariantCulture));
+            t.Par("Entregó:", c.UsuarioNombre);
+            t.Par("Autorizó:", c.AutorizaNombre);
+            t.Cliente(c.ClienteNombre, c.ClienteRut);
+            t.Izquierda("Motivo: " + c.MotivoNombre);
+            if (c.Nota != null) t.Izquierda("Nota: " + c.Nota);
+            t.Separador();
+            foreach (var l in c.Lineas)
+            {
+                t.Izquierda(l.Descripcion);
+                t.Par("  " + (l.EsPeso ? l.Cantidad.ToString("0.000", Chile) + " kg" : l.Cantidad.ToString("0.###", Chile)), "Regalo");
+            }
+            t.Separador();
+            t.Par("A PAGAR", Clp.Formatear(0), negrita: true, grande: true);
+            t.Firma();
+            return t;
+        }
+
         public static Ticket DeAbono(Abono a, DatosNegocio n, int anchoPapelMm)
         {
             var t = new Ticket(anchoPapelMm);

@@ -14,7 +14,7 @@ namespace Kexi.Data
         {
             using (var cn = Db.Abrir())
                 return cn.Query<TipoInventario>(
-                    "SELECT CODIGO, NOMBRE, SIGNO FROM TIPOS_INVENTARIO WHERE SIGNO = @signo ORDER BY ORDEN", new { signo }).ToList();
+                    "SELECT CODIGO, NOMBRE, SIGNO FROM TIPOS_INVENTARIO WHERE SIGNO = @signo AND CODIGO <> @cortesia ORDER BY ORDEN", new { signo, cortesia = TipoInventario.Cortesia }).ToList();
         }
 
         /// <summary>
@@ -32,7 +32,7 @@ namespace Kexi.Data
             {
                 var tipo = cn.QueryFirstOrDefault<TipoInventario>(
                     "SELECT CODIGO, NOMBRE, SIGNO FROM TIPOS_INVENTARIO WHERE CODIGO = @t", new { t = doc.Tipo ?? "" }, tx);
-                if (tipo == null) throw new ValidacionException("Seleccione el tipo de movimiento.");
+                if (tipo == null || tipo.Codigo == TipoInventario.Cortesia) throw new ValidacionException("Seleccione el tipo de movimiento.");
                 if (tipo.Signo == 0) AuditoriaRepo.Exigir(cn, tx, usuarioId, Permisos.Ajuste, "Su usuario no tiene permiso para corregir el stock con un conteo.");
                 if (!tipo.UsaProveedor) { doc.ProveedorId = null; doc.NumeroDocumento = null; }
 

@@ -58,7 +58,7 @@ namespace Kexi.Data
         // ---------------------------------------------------------------- Reporte
         public static readonly (string codigo, string nombre)[] Grupos =
         {
-            (null, "Todo"), ("PRODUCTOS", "Precios y productos"), ("STOCK", "Stock"), ("DESCUENTOS", "Descuentos"), ("DEVOLUCIONES", "Devoluciones"),
+            (null, "Todo"), ("PRODUCTOS", "Precios y productos"), ("STOCK", "Stock"), ("DESCUENTOS", "Descuentos"), ("CORTESIAS", "Cortesías"), ("DEVOLUCIONES", "Devoluciones"),
             ("CAJA", "Caja"), ("CREDITO", "Crédito de clientes"), ("USUARIOS", "Usuarios y accesos"), ("CONFIGURACION", "Configuración")
         };
 
@@ -113,13 +113,17 @@ namespace Kexi.Data
                     "(SELECT COUNT(*) FROM INVENTARIO_DETALLE x WHERE x.DOCUMENTO_ID = d.ID) AS MONTO, " +
                     "(SELECT CAST(MIN(p.NOMBRE) AS VARCHAR(150)) FROM INVENTARIO_DETALLE x JOIN PRODUCTOS p ON p.ID = x.PRODUCTO_ID WHERE x.DOCUMENTO_ID = d.ID) AS TEXTO " +
                     "FROM INVENTARIO_DOCUMENTOS d JOIN TIPOS_INVENTARIO t ON t.CODIGO = d.TIPO JOIN USUARIOS u ON u.ID = d.USUARIO_ID LEFT JOIN EQUIPOS e ON e.ID = d.EQUIPO_ID " +
-                    Donde("d.FECHA", "d.USUARIO_ID") + "ORDER BY d.FECHA DESC",
+                    Donde("d.FECHA", "d.USUARIO_ID") + "AND d.TIPO <> 'CORTESIA' ORDER BY d.FECHA DESC",
                     h => h.Detalle = h.Texto + (h.Monto > 1 ? $" y {h.Monto - 1} producto(s) más" : "") + (h.Detalle == null ? "" : " · " + h.Detalle));
                 Leer("STOCK", "SELECT d.ID, d.FECHA, u.NOMBRE AS QUIEN, e.NOMBRE AS EQUIPO, 'Trasladó mercadería' AS QUE, d.OBSERVACION AS DETALLE, " +
                     "(SELECT COUNT(*) FROM TRASLADO_DETALLE x WHERE x.TRASLADO_ID = d.ID) AS MONTO, o.NOMBRE || ' → ' || h.NOMBRE AS TEXTO " +
                     "FROM TRASLADOS d JOIN BODEGAS o ON o.ID = d.ORIGEN_ID JOIN BODEGAS h ON h.ID = d.DESTINO_ID JOIN USUARIOS u ON u.ID = d.USUARIO_ID JOIN EQUIPOS e ON e.ID = d.EQUIPO_ID " +
                     Donde("d.FECHA", "d.USUARIO_ID") + "ORDER BY d.FECHA DESC",
                     h => h.Detalle = $"{h.Texto}: {h.Monto} producto(s)" + (h.Detalle == null ? "" : " · " + h.Detalle));
+                Leer("CORTESIAS", "SELECT d.ID, d.FECHA, u.NOMBRE AS QUIEN, e.NOMBRE AS EQUIPO, 'Regaló productos' AS QUE, m.NOMBRE || IIF(k.ID IS NULL, '', ' · Para ' || k.NOMBRE) AS DETALLE, a.NOMBRE AS TEXTO, c.FOLIO AS OTRO, " +
+                    "(SELECT SUM(x.VALOR_VENTA) FROM INVENTARIO_DETALLE x WHERE x.DOCUMENTO_ID = d.ID) AS MONTO FROM CORTESIAS c JOIN INVENTARIO_DOCUMENTOS d ON d.ID = c.DOCUMENTO_ID JOIN MOTIVOS_CORTESIA m ON m.ID = c.MOTIVO_ID " +
+                    "JOIN USUARIOS u ON u.ID = d.USUARIO_ID JOIN USUARIOS a ON a.ID = c.AUTORIZA_ID LEFT JOIN EQUIPOS e ON e.ID = d.EQUIPO_ID LEFT JOIN CLIENTES k ON k.ID = c.CLIENTE_ID " + Donde("d.FECHA", "d.USUARIO_ID") + "ORDER BY d.FECHA DESC",
+                    h => h.Detalle = $"Cortesía N° {h.Otro:000000} por {Clp.Formatear(h.Monto)}: {h.Detalle} · Autorizó {h.Texto}");
                 Leer("DESCUENTOS", "SELECT * FROM (SELECT v.ID, v.FECHA, u.NOMBRE AS QUIEN, e.NOMBRE AS EQUIPO, 'Hizo un descuento' AS QUE, a.NOMBRE AS DETALLE, v.FOLIO AS OTRO, " +
                     "v.DESCUENTO + (SELECT SUM(d.DESCUENTO) FROM VENTA_DETALLE d WHERE d.VENTA_ID = v.ID) AS MONTO " +
                     "FROM VENTAS v JOIN SESIONES_CAJA s ON s.ID = v.SESION_CAJA_ID JOIN USUARIOS u ON u.ID = s.USUARIO_ID JOIN EQUIPOS e ON e.ID = s.EQUIPO_ID " +
