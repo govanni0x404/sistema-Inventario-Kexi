@@ -55,7 +55,7 @@ namespace Kexi.App
 
         public CajaForm()
         {
-            Ui.EstiloDialogo(this, "Caja de " + Equipo, 600, 440);
+            Ui.EstiloDialogo(this, "Caja de " + Equipo, 600, 490);
             var t = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(24, 18, 24, 8), ColumnCount = 2, RowCount = 2 };
             t.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 60));
             t.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 40));
@@ -99,11 +99,16 @@ namespace Kexi.App
             _btnIngreso.Enabled = _btnRetiro.Enabled = puede && Sesion.Usuario.Puede(Permisos.MovimientoCaja);
             _lblEstado.Text = $"Abierta por {_sesion.UsuarioNombre} el {_sesion.AbiertaEn:dd-MM-yyyy} a las {_sesion.AbiertaEn:HH:mm}";
             _lblEstado.ForeColor = Estilo.Ok;
-            _lblNombres.Text = $"Ventas ({r.CantidadVentas})\n   Efectivo\n   Débito\n   Crédito\n   Transferencia\n\n" +
-                               "Monto inicial\nIngresos\nRetiros\nDevoluciones en efectivo\n\nEFECTIVO QUE DEBE HABER";
+            _lblNombres.Text = $"Ventas ({r.CantidadVentas})\n   Efectivo\n   Tarjeta de débito\n   Tarjeta de crédito\n   Transferencia\n   A crédito\n\n" +
+                               "Monto inicial\nAbonos de clientes en efectivo\nIngresos\nRetiros\nDevoluciones en efectivo\n\nEFECTIVO QUE DEBE HABER";
             _lblMontos.Text = string.Join("\n", Clp.Formatear(r.TotalVentas), Clp.Formatear(r.Efectivo), Clp.Formatear(r.Debito),
-                Clp.Formatear(r.Credito), Clp.Formatear(r.Transferencia), "", Clp.Formatear(r.MontoInicial), Clp.Formatear(r.Ingresos),
+                Clp.Formatear(r.Credito), Clp.Formatear(r.Transferencia), Clp.Formatear(r.ACredito), "", Clp.Formatear(r.MontoInicial), Clp.Formatear(r.AbonosEfectivo), Clp.Formatear(r.Ingresos),
                 Clp.Formatear(-r.Retiros), Clp.Formatear(-r.DevueltoEfectivo), "", Clp.Formatear(r.EfectivoEsperado));
+            if (r.AbonosOtros > 0)
+            {
+                _lblNombres.Text += "\n\nAbonos por tarjeta o transferencia";
+                _lblMontos.Text += "\n\n" + Clp.Formatear(r.AbonosOtros);
+            }
             if (r.DevueltoOtros > 0)
             {
                 _lblNombres.Text += "\n\nDevuelto por tarjeta o transferencia";

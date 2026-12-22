@@ -26,6 +26,7 @@ namespace Kexi.Data
                 bool permitirSinStock = Config(cn, tx, "PERMITIR_VENTA_SIN_STOCK", "NO") == "SI";
                 v.IvaPorcentaje = decimal.Parse(Config(cn, tx, "IVA_PORCENTAJE", "19"), CultureInfo.InvariantCulture);
                 ValidarPagos(v);
+                CreditoRepo.ExigirCupo(cn, tx, v, usuarioId);
 
                 int bodega = BodegaRepo.IdDeCaja(cn, tx, v.SesionCajaId);
                 // Siempre en el mismo orden, para que dos cajas no se bloqueen entre sí
@@ -53,8 +54,8 @@ namespace Kexi.Data
                 cn.Execute("UPDATE FOLIOS SET ULTIMO = ULTIMO + 1 WHERE TIPO = 'COMPROBANTE'", transaction: tx);
                 v.Folio = cn.ExecuteScalar<int>("SELECT ULTIMO FROM FOLIOS WHERE TIPO = 'COMPROBANTE'", transaction: tx);
                 v.Id = cn.ExecuteScalar<int>(
-                    "INSERT INTO VENTAS (FOLIO, SESION_CAJA_ID, BODEGA_ID, PREVENTA_ID, CLIENTE_ID, LISTA_ID, DESCUENTO, DESCUENTO_AUTORIZA_ID, IVA_PORCENTAJE) VALUES (@Folio, @SesionCajaId, @bodega, @PreventaId, @ClienteId, @ListaId, @Descuento, @DescuentoAutorizaId, @IvaPorcentaje) RETURNING ID",
-                    new { v.Folio, v.SesionCajaId, bodega, v.PreventaId, v.ClienteId, v.ListaId, v.Descuento, v.DescuentoAutorizaId, v.IvaPorcentaje }, tx);
+                    "INSERT INTO VENTAS (FOLIO, SESION_CAJA_ID, BODEGA_ID, PREVENTA_ID, CLIENTE_ID, LISTA_ID, DESCUENTO, DESCUENTO_AUTORIZA_ID, IVA_PORCENTAJE, CREDITO_VENCE, CREDITO_AUTORIZA_ID) VALUES (@Folio, @SesionCajaId, @bodega, @PreventaId, @ClienteId, @ListaId, @Descuento, @DescuentoAutorizaId, @IvaPorcentaje, @CreditoVence, @CreditoAutorizaId) RETURNING ID",
+                    new { v.Folio, v.SesionCajaId, bodega, v.PreventaId, v.ClienteId, v.ListaId, v.Descuento, v.DescuentoAutorizaId, v.IvaPorcentaje, v.CreditoVence, v.CreditoAutorizaId }, tx);
                 foreach (var l in v.Lineas)
                     cn.Execute("INSERT INTO VENTA_DETALLE (VENTA_ID, PRODUCTO_ID, DESCRIPCION, CANTIDAD, FACTOR, PRECIO_UNITARIO, DESCUENTO, COSTO_UNITARIO, AFECTO_IVA) " +
                                "VALUES (@venta, @ProductoId, @Descripcion, @Cantidad, @Factor, @PrecioUnitario, @Descuento, @costo, @AfectoIva)",
@@ -83,7 +84,7 @@ namespace Kexi.Data
         internal static Venta Obtener(System.Data.IDbConnection cn, System.Data.IDbTransaction tx, int id)
         {
             var v = cn.QueryFirstOrDefault<Venta>(
-                "SELECT v.ID, v.FOLIO, v.FECHA, v.SESION_CAJA_ID, v.DESCUENTO, v.IVA_PORCENTAJE, u.NOMBRE AS CAJERO_NOMBRE, e.NOMBRE AS EQUIPO_NOMBRE, " +
+                "SELECT v.ID, v.FOLIO, v.FECHA, v.SESION_CAJA_ID, v.DESCUENTO, v.IVA_PORCENTAJE, v.CREDITO_VENCE, u.NOMBRE AS CAJERO_NOMBRE, e.NOMBRE AS EQUIPO_NOMBRE, " +
                 "v.CLIENTE_ID, c.NOMBRE AS CLIENTE_NOMBRE, c.RUT AS CLIENTE_RUT, v.PREVENTA_ID, " +
                 "(SELECT pu.NOMBRE FROM PREVENTAS pv JOIN USUARIOS pu ON pu.ID = pv.USUARIO_ID WHERE pv.ID = v.PREVENTA_ID AND pv.USUARIO_ID <> s.USUARIO_ID) AS VENDEDOR_NOMBRE " +
                 "FROM VENTAS v JOIN SESIONES_CAJA s ON s.ID = v.SESION_CAJA_ID JOIN USUARIOS u ON u.ID = s.USUARIO_ID JOIN EQUIPOS e ON e.ID = s.EQUIPO_ID " +
@@ -143,7 +144,7 @@ namespace Kexi.Data
             long total = v.Totales.Total;
             long otros = v.Pagos.Where(p => p.MedioPago != MediosPago.Efectivo).Sum(p => p.Monto);
             var efectivo = v.Pagos.FirstOrDefault(p => p.MedioPago == MediosPago.Efectivo);
-            if (otros > total) throw new ValidacionException("Los pagos con tarjeta o transferencia superan el total.");
+            if (otros > total) throw new ValidacionException("Los pagos con tarjeta, transferencia o a crédito superan el total.");
             if ((efectivo?.Monto ?? 0) != Clp.RedondearEfectivo(total - otros)) throw new ValidacionException("Los pagos no cuadran con el total de la venta.");
             if (efectivo != null && (efectivo.Recibido ?? 0) < efectivo.Monto) throw new ValidacionException("El efectivo recibido no alcanza.");
         }

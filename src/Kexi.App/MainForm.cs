@@ -90,7 +90,11 @@ namespace Kexi.App
                     opciones.Add(Opcion("Ventas y devoluciones", Icono.Lista, Keys.F4, () => Abrir(new VentasForm())));
                     opciones.Add(Opcion("Caja", Icono.Caja, Keys.F11, () => Abrir(new CajaForm())));
                 }
-                opciones.Add(Opcion("Clientes", Icono.Persona, Keys.None, () => Abrir(new ClientesForm())));
+                opciones.Add(Grupo("Clientes", Icono.Persona, new List<ToolStripItem>
+                {
+                    Item("Clientes", Keys.None, () => Abrir(new ClientesForm())),
+                    Item("Cuentas por cobrar (ventas a crédito)", Keys.None, () => Abrir(new CuentasForm()))
+                }));
             }
 
             var productos = new List<ToolStripItem>

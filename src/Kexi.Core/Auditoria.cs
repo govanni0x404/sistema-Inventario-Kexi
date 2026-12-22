@@ -11,6 +11,8 @@ namespace Kexi.Core
         public const string MovimientoCaja = "CAJA_MOVIMIENTO";
         public const string Precio = "PRECIO";
         public const string Ajuste = "AJUSTE";
+        /// <summary>Dar crédito a un cliente, cambiar su límite o pasarse de él.</summary>
+        public const string Credito = "CREDITO";
         public const string Reportes = "REPORTES";
     }
 

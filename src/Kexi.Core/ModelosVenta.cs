@@ -10,6 +10,8 @@ namespace Kexi.Core
         public const string Debito = "DEBITO";
         public const string Credito = "CREDITO";
         public const string Transferencia = "TRANSFERENCIA";
+        /// <summary>El cliente lo queda debiendo (no es la tarjeta de crédito).</summary>
+        public const string ACredito = "A_CREDITO";
     }
 
     public class LineaVenta
@@ -72,6 +74,10 @@ namespace Kexi.Core
         /// <summary>Lista de precios con que se vendió; null = precio normal.</summary>
         public int? ListaId { get; set; }
         public decimal IvaPorcentaje { get; set; }
+        /// <summary>Solo si algo quedó a crédito.</summary>
+        public DateTime? CreditoVence { get; set; }
+        /// <summary>Quién autorizó venderle a crédito fuera de su límite o atrasado.</summary>
+        public int? CreditoAutorizaId { get; set; }
         public List<LineaVenta> Lineas { get; set; } = new List<LineaVenta>();
         public List<PagoVenta> Pagos { get; set; } = new List<PagoVenta>();
 
@@ -144,13 +150,16 @@ namespace Kexi.Core
         public long Debito { get; set; }
         public long Credito { get; set; }
         public long Transferencia { get; set; }
+        public long ACredito { get; set; }
+        public long AbonosEfectivo { get; set; }
+        public long AbonosOtros { get; set; }
         public long Ingresos { get; set; }
         public long Retiros { get; set; }
         public long DevueltoEfectivo { get; set; }
         public long DevueltoOtros { get; set; }
         public long MontoInicial { get; set; }
-        public long TotalVentas => Efectivo + Debito + Credito + Transferencia;
+        public long TotalVentas => Efectivo + Debito + Credito + Transferencia + ACredito;
         /// <summary>Lo que debería haber en el cajón.</summary>
-        public long EfectivoEsperado => MontoInicial + Efectivo + Ingresos - Retiros - DevueltoEfectivo;
+        public long EfectivoEsperado => MontoInicial + Efectivo + AbonosEfectivo + Ingresos - Retiros - DevueltoEfectivo;
     }
 }

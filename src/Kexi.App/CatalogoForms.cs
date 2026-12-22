@@ -161,8 +161,8 @@ namespace Kexi.App
 
         public ClienteEditForm(Cliente c)
         {
-            Ui.EstiloDialogo(this, c.Id == 0 ? "Nuevo cliente" : "Editar cliente", 520, 405);
-            var t = Ui.Tabla(125);
+            Ui.EstiloDialogo(this, c.Id == 0 ? "Nuevo cliente" : "Editar cliente", 560, 500);
+            var t = Ui.Tabla(170);
             var rut = Ui.Campo(t, "RUT:", Ui.Texto(12));
             var nombre = Ui.Campo(t, "Nombre:", Ui.Texto(150));
             var giro = Ui.Campo(t, "Giro:", Ui.Texto(150));
@@ -175,6 +175,12 @@ namespace Kexi.App
             Ui.Intentar(this, () => { foreach (var l in PrecioRepo.Listas(incluirInactivas: true)) if (l.Activo || l.Id == c.ListaId) lista.Items.Add(new Opcion(l.Id, l.Nombre)); });
             lista.SelectedIndex = 0;
             foreach (Opcion o in lista.Items) if (o.Id == c.ListaId) { lista.SelectedItem = o; break; }
+            bool puedeCredito = Sesion.Usuario.Puede(Permisos.Credito);
+            var limite = Ui.Campo(t, "Límite de crédito:", Ui.TextoPesos());
+            var dias = Ui.Campo(t, "Días para pagar:", new NumericUpDown { Maximum = 365, TextAlign = HorizontalAlignment.Right, Value = c.CreditoDias });
+            limite.Text = c.CreditoLimite?.ToString();
+            limite.Enabled = dias.Enabled = puedeCredito;
+            Ui.Completo(t, new Label { Text = "Límite vacío = no se le vende a crédito.", ForeColor = Estilo.TextoSuave, AutoSize = true });
             Ui.Completo(t, new Label { Text = "El RUT y el nombre son obligatorios.", ForeColor = Estilo.TextoSuave, AutoSize = true });
             rut.Text = c.Rut; nombre.Text = c.Nombre; giro.Text = c.Giro; telefono.Text = c.Telefono;
             email.Text = c.Email; direccion.Text = c.Direccion; comuna.Text = c.Comuna;
@@ -189,10 +195,16 @@ namespace Kexi.App
             CancelButton = btnCancelar;
             btnGuardar.Click += (s, e) =>
             {
+                long? cupo = null;
+                if (limite.Text.Trim().Length > 0)
+                {
+                    if (!Ui.LeerPesos(limite.Text, out var l)) { Ui.Aviso(this, "El límite de crédito no es un número."); limite.Focus(); return; }
+                    cupo = l;
+                }
                 var copia = new Cliente
                 {
                     Id = c.Id, Rut = rut.Text, Nombre = nombre.Text, Giro = ProveedorEditForm.Nulo(giro.Text), Telefono = ProveedorEditForm.Nulo(telefono.Text),
-                    Email = ProveedorEditForm.Nulo(email.Text), Direccion = ProveedorEditForm.Nulo(direccion.Text), Comuna = ProveedorEditForm.Nulo(comuna.Text), ListaId = (lista.SelectedItem as Opcion)?.Id, Activo = c.Activo
+                    Email = ProveedorEditForm.Nulo(email.Text), Direccion = ProveedorEditForm.Nulo(direccion.Text), Comuna = ProveedorEditForm.Nulo(comuna.Text), ListaId = (lista.SelectedItem as Opcion)?.Id, CreditoLimite = cupo, CreditoDias = (int)dias.Value, Activo = c.Activo
                 };
                 if (Ui.Intentar(this, () => ClienteRepo.Guardar(copia)))
                 {
@@ -386,6 +398,7 @@ namespace Kexi.App
                 foreach (var p in UsuarioRepo.ListarPermisos(out porRol))
                     casillas[p.Codigo] = Ui.Completo(t, new CheckBox { Text = p.Nombre, AutoSize = true, Margin = new Padding(16, 1, 3, 1) });
             });
+            Ui.Completo(t, new Label { AutoSize = true }); // la última fila se estira con el espacio que sobra
             void Marcar(System.Func<string, bool> tiene)
             {
                 bool admin = rol.SelectedIndex >= 0 && Roles.Todos[rol.SelectedIndex] == Roles.Admin; // el administrador siempre puede todo

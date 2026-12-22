@@ -48,7 +48,9 @@ namespace Kexi.Data
                 "COALESCE((SELECT SUM(m.MONTO) FROM CAJA_MOVIMIENTOS m WHERE m.SESION_CAJA_ID = s.ID AND m.TIPO = 'INGRESO'), 0) AS INGRESOS, " +
                 "COALESCE((SELECT SUM(m.MONTO) FROM CAJA_MOVIMIENTOS m WHERE m.SESION_CAJA_ID = s.ID AND m.TIPO = 'RETIRO'), 0) AS RETIROS, " +
                 "COALESCE((SELECT SUM(n.MONTO_DEVUELTO) FROM NOTAS_CREDITO n WHERE n.SESION_CAJA_ID = s.ID AND n.MEDIO_PAGO = 'EFECTIVO'), 0) AS DEVUELTO_EFECTIVO, " +
-                "COALESCE((SELECT SUM(n.MONTO_DEVUELTO) FROM NOTAS_CREDITO n WHERE n.SESION_CAJA_ID = s.ID AND n.MEDIO_PAGO <> 'EFECTIVO'), 0) AS DEVUELTO_OTROS " +
+                "COALESCE((SELECT SUM(n.MONTO_DEVUELTO) FROM NOTAS_CREDITO n WHERE n.SESION_CAJA_ID = s.ID AND n.MEDIO_PAGO NOT IN ('EFECTIVO', 'A_CREDITO')), 0) AS DEVUELTO_OTROS, " +
+                "COALESCE((SELECT SUM(a.PAGADO) FROM ABONOS a WHERE a.SESION_CAJA_ID = s.ID AND a.ANULADO_EN IS NULL AND a.MEDIO_PAGO = 'EFECTIVO'), 0) AS ABONOS_EFECTIVO, " +
+                "COALESCE((SELECT SUM(a.PAGADO) FROM ABONOS a WHERE a.SESION_CAJA_ID = s.ID AND a.ANULADO_EN IS NULL AND a.MEDIO_PAGO <> 'EFECTIVO'), 0) AS ABONOS_OTROS " +
                 "FROM SESIONES_CAJA s WHERE s.ID = @sesionId", new { sesionId }, tx);
             foreach (var p in cn.Query<PagoVenta>(
                 "SELECT p.MEDIO_PAGO, SUM(p.MONTO) AS MONTO FROM VENTA_PAGOS p JOIN VENTAS v ON v.ID = p.VENTA_ID " +
@@ -60,6 +62,7 @@ namespace Kexi.Data
                     case MediosPago.Debito: r.Debito = p.Monto; break;
                     case MediosPago.Credito: r.Credito = p.Monto; break;
                     case MediosPago.Transferencia: r.Transferencia = p.Monto; break;
+                    case MediosPago.ACredito: r.ACredito = p.Monto; break;
                 }
             }
             return r;

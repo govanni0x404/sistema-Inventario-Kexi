@@ -50,6 +50,17 @@ namespace Kexi.Data
                 }
 
                 n.MontoDevuelto = NotaCredito.MontoAEntregar(n.Total, n.MedioPago);
+                bool fueACredito = venta.Pagos.Any(p => p.MedioPago == MediosPago.ACredito);
+                if (n.MedioPago == MediosPago.ACredito && !fueACredito) throw new ValidacionException("Esa venta no fue a crédito: devuelva el dinero de otra forma.");
+                if (fueACredito)
+                {
+                    // Si todavía debe, lo devuelto rebaja la deuda; no se le entrega dinero que no ha pagado
+                    var cuenta = CreditoRepo.Bloquear(cn, tx, venta.ClienteId.Value);
+                    if (n.MedioPago == MediosPago.ACredito && n.MontoDevuelto > cuenta.Deuda)
+                        throw new ValidacionException($"El cliente debe {Clp.Formatear(cuenta.Deuda)}, menos que lo que devuelve: elija otra forma de devolver el dinero.");
+                    if (n.MedioPago != MediosPago.ACredito && cuenta.Deuda >= n.Total)
+                        throw new ValidacionException($"El cliente todavía debe {Clp.Formatear(cuenta.Deuda)}: elija \"A crédito\" para descontarlo de su deuda.");
+                }
                 if (efectivo)
                 {
                     var hay = CajaRepo.Resumen(cn, tx, n.SesionCajaId.Value).EfectivoEsperado;

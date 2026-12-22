@@ -151,7 +151,7 @@ namespace Kexi.App
         private readonly ComboBox _cboMedio = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList };
         private readonly CheckBox _chkStock = new CheckBox { Text = "Los productos vuelven al stock (desmarque si vienen dañados o vencidos)", AutoSize = true, Checked = true };
         private readonly Label _lblTotal = new Label { AutoSize = true, Font = Estilo.Titulo, ForeColor = Estilo.Acento };
-        private static readonly (string codigo, string nombre)[] Medios =
+        private readonly (string codigo, string nombre)[] Medios =
         {
             (MediosPago.Efectivo, "Efectivo"), (MediosPago.Debito, "Tarjeta de débito"), (MediosPago.Credito, "Tarjeta de crédito"), (MediosPago.Transferencia, "Transferencia")
         };
@@ -196,9 +196,10 @@ namespace Kexi.App
             Ui.Campo(abajo, "Devolver en:", _cboMedio);
             Ui.Completo(abajo, _chkStock);
             Ui.Completo(abajo, _lblTotal);
+            if (venta.Pagos.Any(p => p.MedioPago == MediosPago.ACredito)) Medios = Medios.Concat(new[] { (MediosPago.ACredito, "A crédito (se descuenta de lo que debe)") }).ToArray();
             foreach (var m in Medios) _cboMedio.Items.Add(m.nombre);
             // Propone el mismo medio con que se pagó; si fueron varios, el primero
-            _cboMedio.SelectedIndex = Math.Max(0, Array.FindIndex(Medios, m => m.codigo == venta.Pagos.FirstOrDefault()?.MedioPago));
+            _cboMedio.SelectedIndex = Math.Max(0, Array.FindIndex(Medios, m => m.codigo == (venta.Pagos.FirstOrDefault(p => p.MedioPago == MediosPago.ACredito) ?? venta.Pagos.FirstOrDefault())?.MedioPago));
 
             var centro = new Panel { Dock = DockStyle.Fill, Padding = new Padding(12, 0, 12, 0) };
             centro.Controls.Add(_grilla);
@@ -284,7 +285,8 @@ namespace Kexi.App
                     if (f.ShowDialog(this) != DialogResult.OK) return;
                     autoriza = f.Autoriza;
                 }
-            if (!Ui.Confirmar(this, $"¿Devolver {Clp.Formatear(NotaCredito.MontoAEntregar(n.Total, n.MedioPago))} en {_cboMedio.Text.ToLower()}?\n\nDespués no se puede deshacer.")) return;
+            if (!Ui.Confirmar(this, n.MedioPago == MediosPago.ACredito ? $"¿Descontar {Clp.Formatear(n.Total)} de la deuda de {_venta.ClienteNombre}?\n\nDespués no se puede deshacer."
+                : $"¿Devolver {Clp.Formatear(NotaCredito.MontoAEntregar(n.Total, n.MedioPago))} en {_cboMedio.Text.ToLower()}?\n\nDespués no se puede deshacer.")) return;
             if (!Ui.Intentar(this, () => NotaCreditoRepo.Registrar(n, autoriza.Id))) return;
             NotaId = n.Id;
             DialogResult = DialogResult.OK;

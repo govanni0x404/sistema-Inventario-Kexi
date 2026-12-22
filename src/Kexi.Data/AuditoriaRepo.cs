@@ -59,7 +59,7 @@ namespace Kexi.Data
         public static readonly (string codigo, string nombre)[] Grupos =
         {
             (null, "Todo"), ("PRODUCTOS", "Precios y productos"), ("STOCK", "Stock"), ("DESCUENTOS", "Descuentos"), ("DEVOLUCIONES", "Devoluciones"),
-            ("CAJA", "Caja"), ("USUARIOS", "Usuarios y accesos"), ("CONFIGURACION", "Configuración")
+            ("CAJA", "Caja"), ("CREDITO", "Crédito de clientes"), ("USUARIOS", "Usuarios y accesos"), ("CONFIGURACION", "Configuración")
         };
 
         private class Hecho
@@ -99,7 +99,7 @@ namespace Kexi.Data
                     hechos.AddRange(filas);
                 }
 
-                if (grupo == null || grupo == "PRODUCTOS" || grupo == "STOCK" || grupo == "USUARIOS" || grupo == "CONFIGURACION")
+                if (grupo == null || grupo == "PRODUCTOS" || grupo == "STOCK" || grupo == "USUARIOS" || grupo == "CREDITO" || grupo == "CONFIGURACION")
                 {
                     var filtro = Donde("a.FECHA", "a.USUARIO_ID") + (grupo != null ? "AND x.GRUPO = @grupo " : "");
                     const string de = "FROM AUDITORIA a JOIN AUDITORIA_ACCIONES x ON x.CODIGO = a.ACCION ";
@@ -129,6 +129,14 @@ namespace Kexi.Data
                     "FROM NOTAS_CREDITO n JOIN VENTAS v ON v.ID = n.VENTA_ID JOIN USUARIOS u ON u.ID = n.USUARIO_ID LEFT JOIN SESIONES_CAJA s ON s.ID = n.SESION_CAJA_ID " +
                     "LEFT JOIN EQUIPOS e ON e.ID = COALESCE(n.EQUIPO_ID, s.EQUIPO_ID) " + Donde("n.FECHA", "n.USUARIO_ID") + "ORDER BY n.FECHA DESC",
                     h => h.Detalle = $"Venta N° {h.Otro:000000}: {Clp.Formatear(h.Monto)} · {h.Detalle}");
+                Leer("CREDITO", "SELECT v.ID, v.FECHA, u.NOMBRE AS QUIEN, e.NOMBRE AS EQUIPO, 'Vendió a crédito con autorización' AS QUE, a.NOMBRE AS TEXTO, c.NOMBRE AS DETALLE, v.FOLIO AS OTRO, " +
+                    "(SELECT SUM(p.MONTO) FROM VENTA_PAGOS p WHERE p.VENTA_ID = v.ID AND p.MEDIO_PAGO = 'A_CREDITO') AS MONTO " +
+                    "FROM VENTAS v JOIN SESIONES_CAJA s ON s.ID = v.SESION_CAJA_ID JOIN USUARIOS u ON u.ID = s.USUARIO_ID JOIN EQUIPOS e ON e.ID = s.EQUIPO_ID JOIN CLIENTES c ON c.ID = v.CLIENTE_ID " +
+                    "JOIN USUARIOS a ON a.ID = v.CREDITO_AUTORIZA_ID " + Donde("v.FECHA", "s.USUARIO_ID") + "ORDER BY v.FECHA DESC",
+                    h => h.Detalle = $"Venta N° {h.Otro:000000} a {h.Detalle}: {Clp.Formatear(h.Monto)} · Autorizó {h.Texto}");
+                Leer("CREDITO", "SELECT a.ID, a.FECHA, u.NOMBRE AS QUIEN, e.NOMBRE AS EQUIPO, 'Recibió un abono' AS QUE, c.NOMBRE AS DETALLE, a.FOLIO AS OTRO, a.MONTO, IIF(a.ANULADO_EN IS NULL, '', ' · Anulado') AS TEXTO " +
+                    "FROM ABONOS a JOIN CLIENTES c ON c.ID = a.CLIENTE_ID JOIN USUARIOS u ON u.ID = a.USUARIO_ID JOIN EQUIPOS e ON e.ID = a.EQUIPO_ID " +
+                    Donde("a.FECHA", "a.USUARIO_ID") + "ORDER BY a.FECHA DESC", h => h.Detalle = $"{h.Detalle}: abono N° {h.Otro:000000} por {Clp.Formatear(h.Monto)}{h.Texto}");
                 const string deCaja = "FROM SESIONES_CAJA s JOIN EQUIPOS e ON e.ID = s.EQUIPO_ID JOIN USUARIOS u ON u.ID = ";
                 Leer("CAJA", "SELECT s.ID, s.ABIERTA_EN AS FECHA, u.NOMBRE AS QUIEN, e.NOMBRE AS EQUIPO, 'Abrió la caja' AS QUE, s.MONTO_INICIAL AS MONTO " +
                     deCaja + "s.USUARIO_ID " + Donde("s.ABIERTA_EN", "s.USUARIO_ID") + "ORDER BY s.ABIERTA_EN DESC", h => h.Detalle = "Con " + Clp.Formatear(h.Monto));

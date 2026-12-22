@@ -667,8 +667,9 @@ namespace Kexi.App
     {
         private readonly Venta _venta;
         private readonly long _total;
-        private readonly TextBox _efectivo = Ui.TextoPesos(), _debito = Ui.TextoPesos(), _credito = Ui.TextoPesos(), _transferencia = Ui.TextoPesos();
-        private readonly Label _lblResultado = new Label { Height = 84, Font = Estilo.Fuente(18f, FontStyle.Bold), TextAlign = ContentAlignment.MiddleCenter };
+        private readonly TextBox _efectivo = Ui.TextoPesos(), _debito = Ui.TextoPesos(), _credito = Ui.TextoPesos(), _transferencia = Ui.TextoPesos(), _aCredito = Ui.TextoPesos();
+        private EstadoCredito _cuenta; // del cliente de la venta
+        private readonly Label _lblResultado = new Label { Height = 76, Font = Estilo.Fuente(18f, FontStyle.Bold), TextAlign = ContentAlignment.MiddleCenter };
         private readonly Button _btnOk = Ui.Boton("Confirmar (Enter)", 160);
         private bool _sumandoBilletes;
 
@@ -676,20 +677,38 @@ namespace Kexi.App
         {
             _venta = venta;
             _total = venta.Lineas.Sum(l => l.Total) - venta.Descuento;
-            Ui.EstiloDialogo(this, "Cobrar", 540, 560);
+            Ui.EstiloDialogo(this, "Cobrar", 540, 590);
 
-            var t = Ui.Tabla(190);
-            Ui.Completo(t, new Label { Text = Clp.Formatear(_total), Font = Estilo.Fuente(28f, FontStyle.Bold), ForeColor = Estilo.Acento, Height = 64, TextAlign = ContentAlignment.MiddleCenter });
+            var t = Ui.Tabla(215);
+            Ui.Completo(t, new Label { Text = Clp.Formatear(_total), Font = Estilo.Fuente(28f, FontStyle.Bold), ForeColor = Estilo.Acento, Height = 56, TextAlign = ContentAlignment.MiddleCenter });
             var fuente = Estilo.Fuente(13f);
-            foreach (var (etiqueta, txt) in new[] { ("Efectivo recibido (F1):", _efectivo), ("Débito (F2):", _debito), ("Crédito (F3):", _credito), ("Transferencia (F4):", _transferencia) })
+            foreach (var (etiqueta, txt) in new[] { ("Efectivo recibido (F1):", _efectivo), ("Tarjeta de débito (F2):", _debito), ("Tarjeta de crédito (F3):", _credito), ("Transferencia (F4):", _transferencia) })
             {
                 txt.Font = fuente;
                 Ui.Campo(t, etiqueta, txt);
                 txt.TextChanged += (s, e) => Calcular(out _);
                 txt.Enter += (s, e) => BeginInvoke((Action)txt.SelectAll);
             }
+            // A crédito: solo con un cliente que tenga; el texto dice por qué no se puede
+            if (venta.ClienteId.HasValue) Ui.Intentar(this, () => _cuenta = CreditoRepo.Estado(venta.ClienteId.Value));
+            var fila = new TableLayoutPanel { Height = 34, ColumnCount = 2, RowCount = 1, Margin = Padding.Empty };
+            fila.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 42));
+            fila.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 58));
+            _aCredito.Font = fuente;
+            _aCredito.Dock = DockStyle.Fill;
+            _aCredito.Enabled = _cuenta?.Limite != null;
+            _aCredito.TextChanged += (s, e) => Calcular(out _);
+            _aCredito.Enter += (s, e) => BeginInvoke((Action)_aCredito.SelectAll);
+            fila.Controls.Add(_aCredito, 0, 0);
+            fila.Controls.Add(new Label
+            {
+                Dock = DockStyle.Fill, Font = Estilo.Chica, ForeColor = _cuenta?.Vencido > 0 ? Estilo.Error : Estilo.TextoSuave, TextAlign = ContentAlignment.MiddleLeft, AutoEllipsis = true,
+                Text = _cuenta == null ? "Elija antes el cliente (F6)" : _cuenta.Limite == null ? "Este cliente no tiene crédito"
+                    : $"Debe {Clp.Formatear(_cuenta.Deuda)}" + (_cuenta.Vencido > 0 ? $" ({Clp.Formatear(_cuenta.Vencido)} atrasado)" : $" de {Clp.Formatear(_cuenta.Limite.Value)}")
+            }, 1, 0);
+            Ui.Campo(t, "A crédito (F5):", fila);
             // Se toca cada billete que entrega el cliente y se van sumando. Escribir el monto a mano empieza de nuevo.
-            var billetes = new TableLayoutPanel { Height = 92, ColumnCount = 4, RowCount = 2 };
+            var billetes = new TableLayoutPanel { Height = 84, ColumnCount = 4, RowCount = 2 };
             for (int i = 0; i < 4; i++) billetes.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 25));
             for (int i = 0; i < 2; i++) billetes.RowStyles.Add(new RowStyle(SizeType.Percent, 50));
             void Billete(string texto, Action accion)
@@ -723,7 +742,7 @@ namespace Kexi.App
         }
 
         private static long Valor(TextBox t) => Ui.LeerPesos(t.Text, out var v) ? v : 0;
-        private long Otros => Valor(_debito) + Valor(_credito) + Valor(_transferencia);
+        private long Otros => Valor(_debito) + Valor(_credito) + Valor(_transferencia) + Valor(_aCredito);
         private long AEfectivo() => Math.Max(0, Clp.RedondearEfectivo(_total - Otros));
 
         private static void Poner(TextBox t, long monto)
@@ -735,9 +754,9 @@ namespace Kexi.App
         /// <summary>F1 a F4: pagar todo con ese medio (en efectivo, el monto exacto redondeado).</summary>
         protected override bool ProcessCmdKey(ref Message msg, Keys tecla)
         {
-            var destino = tecla == Keys.F1 ? _efectivo : tecla == Keys.F2 ? _debito : tecla == Keys.F3 ? _credito : tecla == Keys.F4 ? _transferencia : null;
-            if (destino == null) return base.ProcessCmdKey(ref msg, tecla);
-            foreach (var t in new[] { _efectivo, _debito, _credito, _transferencia }) if (t != destino) t.Clear();
+            var destino = tecla == Keys.F1 ? _efectivo : tecla == Keys.F2 ? _debito : tecla == Keys.F3 ? _credito : tecla == Keys.F4 ? _transferencia : tecla == Keys.F5 ? _aCredito : null;
+            if (destino == null || !destino.Enabled) return base.ProcessCmdKey(ref msg, tecla);
+            foreach (var t in new[] { _efectivo, _debito, _credito, _transferencia, _aCredito }) if (t != destino) t.Clear();
             Poner(destino, destino == _efectivo ? AEfectivo() : _total);
             return true;
         }
@@ -749,7 +768,7 @@ namespace Kexi.App
             long otros = Otros, recibido = Valor(_efectivo), aPagar = AEfectivo();
             string texto;
             bool ok = false;
-            if (otros > _total) texto = "Tarjeta o transferencia superan\nel total por " + Clp.Formatear(otros - _total);
+            if (otros > _total) texto = "Lo que no es efectivo supera\nel total por " + Clp.Formatear(otros - _total);
             else if (recibido > 0 && aPagar == 0) texto = "Ya está pagado: borre el efectivo";
             else if (recibido < aPagar) texto = "Falta " + Clp.Formatear(aPagar - recibido) + (aPagar != _total - otros ? "\n(en efectivo, redondeado a $10)" : "");
             else
@@ -757,7 +776,7 @@ namespace Kexi.App
                 ok = true;
                 texto = recibido > aPagar ? "Vuelto " + Clp.Formatear(recibido - aPagar) : "Pago exacto";
                 if (aPagar > 0) pagos.Add(new PagoVenta { MedioPago = MediosPago.Efectivo, Monto = aPagar, Recibido = recibido });
-                foreach (var (medio, txt) in new[] { (MediosPago.Debito, _debito), (MediosPago.Credito, _credito), (MediosPago.Transferencia, _transferencia) })
+                foreach (var (medio, txt) in new[] { (MediosPago.Debito, _debito), (MediosPago.Credito, _credito), (MediosPago.Transferencia, _transferencia), (MediosPago.ACredito, _aCredito) })
                     if (Valor(txt) > 0) pagos.Add(new PagoVenta { MedioPago = medio, Monto = Valor(txt) });
             }
             _lblResultado.Text = texto;
@@ -772,6 +791,18 @@ namespace Kexi.App
             // Un "vuelto" enorme casi siempre es un código escaneado en la casilla del efectivo
             long recibido = Valor(_efectivo);
             if (recibido > _total + 100_000 && !Ui.Confirmar(this, $"¿Seguro que recibió {Clp.Formatear(recibido)} en efectivo?")) return;
+            _venta.CreditoAutorizaId = null;
+            var problema = Valor(_aCredito) == 0 ? null : CreditoRepo.Problema(_cuenta, Valor(_aCredito));
+            if (problema != null)
+            {
+                if (Sesion.Usuario.Puede(Permisos.Credito)) { if (!Ui.Confirmar(this, problema + "\n\n¿Venderle a crédito igual?")) return; }
+                else
+                    using (var f = new AutorizarForm(Permisos.Credito, problema))
+                    {
+                        if (f.ShowDialog(this) != DialogResult.OK) return;
+                        _venta.CreditoAutorizaId = f.Autoriza.Id;
+                    }
+            }
             _venta.Pagos = pagos;
             _btnOk.Enabled = false; // evita cobrar dos veces con doble Enter
             if (Ui.Intentar(this, () => VentaRepo.Registrar(_venta, Sesion.Usuario.Id))) DialogResult = DialogResult.OK;

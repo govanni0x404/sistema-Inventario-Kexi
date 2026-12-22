@@ -209,6 +209,29 @@ namespace Kexi.Core
         // ---------------------------------------------------------------- Documentos
         private static readonly CultureInfo Chile = CultureInfo.GetCultureInfo("es-CL");
 
+        /// <param name="movs">Toda la cuenta, del más antiguo al más nuevo.</param>
+        public static Hoja DeEstadoCuenta(EstadoCredito e, List<MovimientoCuenta> movs, DatosNegocio n)
+        {
+            // Desde la última vez que quedó en cero: lo anterior ya está pagado
+            int desde = movs.FindLastIndex(m => m.Saldo == 0 && e.Deuda != 0) + 1;
+            var h = new Hoja();
+            h.Encabezado(n, "ESTADO DE CUENTA", "Al " + DateTime.Today.ToString("dd-MM-yyyy", CultureInfo.InvariantCulture));
+            h.Parrafo("Cliente: " + e.Nombre, 11, true);
+            h.Parrafo("RUT: " + e.Rut);
+            h.Y += 4;
+            h.Tabla(new (string, float, bool)[] { ("Fecha", 24, false), ("Movimiento", 62, false), ("Vence", 24, false), ("Compra", 26, true), ("Pago", 26, true), ("Debe", 26, true) },
+                movs.Skip(desde).Select(m => new[]
+                {
+                    m.Fecha.ToString("dd-MM-yyyy", CultureInfo.InvariantCulture), m.Detalle, m.Vence?.ToString("dd-MM-yyyy", CultureInfo.InvariantCulture) ?? "",
+                    m.Monto > 0 ? Clp.Formatear(m.Monto) : "", m.Monto < 0 ? Clp.Formatear(-m.Monto) : "", Clp.Formatear(m.Saldo)
+                }));
+            h.Reservar(24);
+            if (e.Vencido > 0) h.Total("Atrasado", Clp.Formatear(e.Vencido));
+            h.Total("TOTAL QUE DEBE", Clp.Formatear(e.Deuda), grande: true);
+            if (desde > 0) { h.Y += 8; h.Parrafo("Se muestra desde la última vez que la cuenta quedó en $0.", 9, gris: 70); }
+            return h.Terminar("Documento interno: no es boleta ni factura.");
+        }
+
         public static Hoja DeCotizacion(Preventa p, DatosNegocio n)
         {
             var h = new Hoja();

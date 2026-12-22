@@ -16,6 +16,10 @@ namespace Kexi.Core
         public string Comuna { get; set; }
         /// <summary>Lista de precios que le corresponde; null = precio normal.</summary>
         public int? ListaId { get; set; }
+        /// <summary>Cuánto puede quedar debiendo; null = no se le vende a crédito.</summary>
+        public long? CreditoLimite { get; set; }
+        /// <summary>Días que tiene para pagar cada compra.</summary>
+        public int CreditoDias { get; set; } = 30;
         public bool Activo { get; set; } = true;
         public override string ToString() => Nombre;
     }

@@ -99,12 +99,14 @@ namespace Kexi.Core
                     t.Par("  Vuelto", Clp.Formatear(p.Vuelto), negrita: true);
                 }
             }
+            if (v.CreditoVence.HasValue) t.Par("  Pagar antes del", v.CreditoVence.Value.ToString("dd-MM-yyyy", CultureInfo.InvariantCulture), negrita: true);
             if (v.Redondeo != 0) t.Par("Redondeo (Ley 20.956)", Clp.Formatear(v.Redondeo));
             if (!string.IsNullOrWhiteSpace(n.MensajePie))
             {
                 t.Lineas.Add(new LineaTicket());
                 t.Centro(n.MensajePie);
             }
+            if (v.CreditoVence.HasValue) t.Firma();
             return t;
         }
 
@@ -176,13 +178,39 @@ namespace Kexi.Core
             }
             if (c.Exento != 0) t.Par("Exento", Clp.Formatear(c.Exento));
             t.Separador();
-            t.Izquierda("Dinero devuelto:");
+            t.Izquierda(c.MedioPago == MediosPago.ACredito ? "Se descuenta de su deuda:" : "Dinero devuelto:");
             t.Par("  " + c.MedioNombre, Clp.Formatear(c.MontoDevuelto), negrita: true);
             t.Izquierda("Motivo: " + c.Motivo);
-            for (int i = 0; i < 3; i++) t.Lineas.Add(new LineaTicket());
-            t.Centro(new string('_', 24));
-            t.Centro("Firma del cliente");
+            t.Firma();
             return t;
+        }
+
+        public static Ticket DeAbono(Abono a, DatosNegocio n, int anchoPapelMm)
+        {
+            var t = new Ticket(anchoPapelMm);
+            t.Encabezado(n);
+            t.Centro("COMPROBANTE DE ABONO", negrita: true);
+            t.Centro("N° " + a.Folio.ToString("000000"), negrita: true);
+            if (a.AnuladoEn.HasValue) t.Centro("ANULADO", negrita: true, grande: true);
+            t.Separador();
+            t.Par("Fecha:", a.Fecha.ToString("dd-MM-yyyy HH:mm", CultureInfo.InvariantCulture));
+            t.Par("Recibió:", a.UsuarioNombre);
+            t.Cliente(a.ClienteNombre, a.ClienteRut);
+            t.Separador();
+            t.Par("ABONO", Clp.Formatear(a.Monto), negrita: true, grande: true);
+            t.Par(a.MedioNombre, Clp.Formatear(a.Pagado));
+            if (a.Pagado != a.Monto) t.Par("Redondeo (Ley 20.956)", Clp.Formatear(a.Pagado - a.Monto));
+            if (a.Nota != null) t.Izquierda("Nota: " + a.Nota);
+            t.Separador();
+            if (!a.AnuladoEn.HasValue) t.Par("Queda debiendo", Clp.Formatear(a.SaldoDespues), negrita: true);
+            return t;
+        }
+
+        private void Firma()
+        {
+            for (int i = 0; i < 3; i++) Lineas.Add(new LineaTicket());
+            Centro(new string('_', 24));
+            Centro("Firma del cliente");
         }
 
         private void Encabezado(DatosNegocio n)
