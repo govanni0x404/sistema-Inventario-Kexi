@@ -177,7 +177,7 @@ namespace Kexi.App
 
             // 6. Herramientas: solo control
             var herramientas = new List<ToolStripItem>();
-            if (caja || u.EsAdmin) herramientas.Add(Item("Control de caja", Keys.F11, () => Abrir(u.EsAdmin ? new CajasForm() : (Form)new CajaForm())));
+            if (caja || u.EsAdmin) herramientas.Add(Item("Control de caja", Keys.F11, () => Abrir(u.EsAdmin ? new CajasForm() : (Ventana)new CajaForm())));
             if (u.EsAdmin) herramientas.Add(Item("Usuarios y privilegios", Keys.None, () => Abrir(new UsuariosForm())));
             if (u.EsAdmin && _cfg.Modo == ModoEquipo.Caja) herramientas.Add(Item("Respaldos", Keys.None, AbrirRespaldos));
             if (herramientas.Count > 0) opciones.Add(Grupo("Herramientas", Icono.Herramienta, herramientas));
@@ -187,6 +187,7 @@ namespace Kexi.App
             if (u.EsAdmin)
             {
                 config.Add(Item("Empresa...", Keys.None, () => Abrir(new EmpresaForm(), refrescar: true)));
+                config.Add(Item("Configuraciones generales...", Keys.None, () => Abrir(new GeneralForm())));
                 if (_cfg.Modo == ModoEquipo.Caja) config.Add(Item("Conectar otro equipo...", Keys.None, () => Abrir(new ConectarOtroForm(_cfg))));
                 config.Add(Item("Conexión a la base de datos...", Keys.None, AbrirConfigConexion));
                 config.Add(new ToolStripSeparator());
@@ -278,14 +279,15 @@ namespace Kexi.App
         private void ElegirApariencia()
         {
             using (var f = new AparienciaForm())
-                if (f.ShowDialog(this) != DialogResult.OK) return;
+                if (f.Completa().ShowDialog(this) != DialogResult.OK) return;
             ReabrirSolicitado = true;
             Close();
         }
 
-        private void Abrir(Form f, bool refrescar = false)
+        /// <summary>Cada sección del menú ocupa la pantalla completa.</summary>
+        private void Abrir(Ventana f, bool refrescar = false)
         {
-            using (f) f.ShowDialog(this);
+            using (f) f.Completa().ShowDialog(this);
             if (refrescar) RefrescarDatos();
             else RefrescarResumen();
         }
@@ -364,7 +366,7 @@ namespace Kexi.App
             bool restaurado;
             using (var f = new RespaldosForm())
             {
-                f.ShowDialog(this);
+                f.Completa().ShowDialog(this);
                 restaurado = f.Restaurado;
             }
             if (restaurado)
@@ -407,7 +409,7 @@ namespace Kexi.App
         {
             using (var f = new ConfigForm(_cfg))
             {
-                if (f.ShowDialog(this) == DialogResult.OK)
+                if (f.Completa().ShowDialog(this) == DialogResult.OK)
                     Ui.Info(this, "Configuración guardada. Reinicie Kexi para aplicar los cambios.");
             }
         }

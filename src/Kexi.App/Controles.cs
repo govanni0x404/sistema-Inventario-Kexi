@@ -26,6 +26,43 @@ namespace Kexi.App
             if (Estilo.Oscuro) PintorOscuro.Titulo(this);
         }
 
+        private const int AnchoPagina = 860;
+        private Size _pagina; // vacío = el contenido ocupa toda la ventana
+
+        /// <summary>Ocupa toda la pantalla, como la caja. Se llama antes de mostrarla.
+        /// Las listas se estiran; las de tamaño fijo quedan como una página centrada, con su título arriba.</summary>
+        public Ventana Completa()
+        {
+            if (FormBorderStyle == FormBorderStyle.FixedDialog)
+            {
+                const int altoTitulo = 50;
+                _pagina = new Size(Math.Max(AnchoPagina, ClientSize.Width), ClientSize.Height + altoTitulo);
+                Controls.Add(new Label
+                {
+                    Text = Text, Font = Estilo.Titulo, ForeColor = Estilo.Acento, UseMnemonic = false, AutoSize = false,
+                    Dock = DockStyle.Top, Height = altoTitulo, Padding = new Padding(14, 0, 0, 0), TextAlign = ContentAlignment.MiddleLeft
+                });
+                FormBorderStyle = FormBorderStyle.Sizable;
+                MaximizeBox = true; // sin este botón, Windows taparía también la barra de tareas
+            }
+            WindowState = FormWindowState.Maximized;
+            return this;
+        }
+
+        protected override void OnResize(EventArgs e)
+        {
+            CentrarPagina();
+            base.OnResize(e);
+        }
+
+        private void CentrarPagina()
+        {
+            if (_pagina.IsEmpty || WindowState == FormWindowState.Minimized) return;
+            int lado = Math.Max(0, (ClientSize.Width - _pagina.Width) / 2), alto = Math.Max(0, ClientSize.Height - _pagina.Height);
+            int arriba = Math.Min(alto / 2, Estilo.Px(40));
+            Padding = new Padding(lado, arriba, lado, alto - arriba);
+        }
+
         protected override void OnLoad(EventArgs e)
         {
             if (Estilo.Oscuro) Ui.Oscurecer(this);
@@ -52,6 +89,8 @@ namespace Kexi.App
                     Math.Max(pantalla.Top, Math.Min(antes.Top - (Height - antes.Height) / 2, pantalla.Bottom - Height)));
             }
             foreach (Control c in Controls) c.Scale(new SizeF(f, f));
+            _pagina = new Size((int)(_pagina.Width * f), (int)(_pagina.Height * f));
+            CentrarPagina();
             ResumeLayout(true);
         }
     }

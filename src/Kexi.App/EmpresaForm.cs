@@ -1,12 +1,11 @@
 using System.Drawing;
-using System.Globalization;
 using System.Windows.Forms;
 using Kexi.Core;
 using Kexi.Data;
 
 namespace Kexi.App
 {
-    /// <summary>Datos de la empresa y opciones generales (compartidos por todos los equipos).</summary>
+    /// <summary>Datos de la empresa (compartidos por todos los equipos). Las opciones de venta van en GeneralForm.</summary>
     internal class EmpresaForm : Ventana
     {
         public EmpresaForm()
@@ -18,18 +17,13 @@ namespace Kexi.App
             var giro = Ui.Campo(t, "Giro:", Ui.Texto(150));
             var direccion = Ui.Campo(t, "Dirección:", Ui.Texto(200));
             var telefono = Ui.Campo(t, "Teléfono:", Ui.Texto(30));
-            var v = Ui.Tabla(210);
-            var iva = Ui.Campo(v, "IVA (%):", new NumericUpDown { Minimum = 0, Maximum = 50, DecimalPlaces = 0 });
-            var sinStock = Ui.Campo(v, "Vender sin stock:", new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList });
-            var letras = Ui.Campo(v, "Letras para buscar al vender:", new NumericUpDown { Minimum = 1, Maximum = 10, DecimalPlaces = 0 });
-            var pie = Ui.Campo(v, "Mensaje al pie del comprobante:", Ui.Texto(200));
             var muestra = new PictureBox { Size = new Size(130, 72), SizeMode = PictureBoxSizeMode.Zoom, BackColor = Color.White, BorderStyle = BorderStyle.FixedSingle, Margin = new Padding(3) };
             var btnLogo = Ui.Boton("Elegir archivo...");
             var btnSinLogo = Ui.Boton("Quitar", 80);
             var filaLogo = new FlowLayoutPanel { AutoSize = true, WrapContents = false };
             filaLogo.Controls.AddRange(new Control[] { muestra, btnLogo, btnSinLogo });
             Ui.Campo(t, "Logo (inicio y comprobante):", filaLogo);
-            foreach (var x in new[] { t, v }) Ui.Completo(x, new Label { AutoSize = true }); // la última fila se estira con el espacio que sobra
+            Ui.Completo(t, new Label { AutoSize = true }); // la última fila se estira con el espacio que sobra
             muestra.Paint += (s, e) => { if (muestra.Image == null) TextRenderer.DrawText(e.Graphics, "Sin logo", Estilo.Chica, muestra.ClientRectangle, Estilo.TextoSuave, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter); };
             byte[] logo = null;
             bool logoCambiado = false;
@@ -50,8 +44,6 @@ namespace Kexi.App
                 using (var d = new OpenFileDialog { Title = "Elegir el logo", Filter = "Imágenes|*.png;*.jpg;*.jpeg;*.bmp;*.gif" })
                     if (d.ShowDialog(this) == DialogResult.OK && Ui.Intentar(this, () => MostrarLogo(LogoRepo.Preparar(d.FileName)))) logoCambiado = true;
             };
-            sinStock.Items.AddRange(new object[] { "Bloquear la venta", "Permitir, mostrando un aviso" });
-
             Ui.Intentar(this, () =>
             {
                 nombre.Text = ConfigNegocio.Obtener("NEGOCIO_NOMBRE");
@@ -59,10 +51,6 @@ namespace Kexi.App
                 giro.Text = ConfigNegocio.Obtener("NEGOCIO_GIRO");
                 direccion.Text = ConfigNegocio.Obtener("NEGOCIO_DIRECCION");
                 telefono.Text = ConfigNegocio.Obtener("NEGOCIO_TELEFONO");
-                iva.Value = decimal.Parse(ConfigNegocio.Obtener("IVA_PORCENTAJE", "19"), CultureInfo.InvariantCulture);
-                sinStock.SelectedIndex = ConfigNegocio.Obtener("PERMITIR_VENTA_SIN_STOCK", "NO") == "SI" ? 1 : 0;
-                letras.Value = ConfigNegocio.LetrasBuscar();
-                pie.Text = ConfigNegocio.Obtener("MENSAJE_PIE_COMPROBANTE");
                 MostrarLogo(LogoRepo.Obtener());
             });
             rut.Leave += (s, e) => { if (Rut.EsValido(rut.Text)) rut.Text = Rut.Formatear(rut.Text); };
@@ -71,7 +59,7 @@ namespace Kexi.App
             var btnCancelar = Ui.Boton("Cancelar");
             btnCancelar.DialogResult = DialogResult.Cancel;
             Controls.Add(Ui.BarraBotones(btnGuardar, btnCancelar));
-            Partes(("Datos", Icono.Documento, t), ("Ventas", Icono.Carrito, v), ("SII", Icono.Candado, Sii()), ("Folios", Icono.Lista, Folios()));
+            Partes(("Datos", Icono.Documento, t), ("SII", Icono.Candado, Sii()), ("Folios", Icono.Lista, Folios()));
             AcceptButton = btnGuardar;
             CancelButton = btnCancelar;
 
@@ -82,10 +70,7 @@ namespace Kexi.App
                 if (Ui.Intentar(this, () => ConfigNegocio.Guardar(new[]
                 {
                     ("NEGOCIO_NOMBRE", "Nombre", nombre.Text.Trim()), ("NEGOCIO_RUT", "RUT", rut.Text.Trim().Length > 0 ? Rut.Formatear(rut.Text) : ""),
-                    ("NEGOCIO_GIRO", "Giro", giro.Text.Trim()), ("NEGOCIO_DIRECCION", "Dirección", direccion.Text.Trim()), ("NEGOCIO_TELEFONO", "Teléfono", telefono.Text.Trim()),
-                    ("IVA_PORCENTAJE", "IVA %", ((int)iva.Value).ToString(CultureInfo.InvariantCulture)),
-                    ("PERMITIR_VENTA_SIN_STOCK", "Vender sin stock", sinStock.SelectedIndex == 1 ? "SI" : "NO"), (ConfigNegocio.ClaveLetrasBuscar, "Letras para buscar al vender", ((int)letras.Value).ToString(CultureInfo.InvariantCulture)),
-                    ("MENSAJE_PIE_COMPROBANTE", "Mensaje al pie", pie.Text.Trim())
+                    ("NEGOCIO_GIRO", "Giro", giro.Text.Trim()), ("NEGOCIO_DIRECCION", "Dirección", direccion.Text.Trim()), ("NEGOCIO_TELEFONO", "Teléfono", telefono.Text.Trim())
                 }, logo, logoCambiado)))
                 {
                     DialogResult = DialogResult.OK;

@@ -78,7 +78,7 @@ namespace Kexi.App
         {
             Toma t = null;
             if (!Ui.Intentar(this, () => t = TomaRepo.Obtener(id)) || t == null) return;
-            using (var f = new TomaForm(t)) f.ShowDialog(this);
+            using (var f = new TomaForm(t)) f.Completa().ShowDialog(this);
             Cargar();
         }
 
@@ -493,6 +493,7 @@ namespace Kexi.App
             Ui.Campo(t, "Categoría:", _cboCategoria);
             Ui.Campo(t, "Se pondrán en 0:", _lblCuantos);
             Ui.Campo(t, $"Escriba {Frase}:", _txtFrase);
+            Ui.Completo(t, new Label { AutoSize = true }); // la última fila se estira con el espacio que sobra
             _cboCategoria.Items.Add(new Opcion(null, "Todas"));
             Ui.Intentar(this, () =>
             {
