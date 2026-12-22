@@ -31,7 +31,7 @@ namespace Kexi.App
 
         /// <summary>Ocupa toda la pantalla, como la caja. Se llama antes de mostrarla.
         /// Las listas se estiran; las de tamaño fijo quedan como una página centrada, con su título arriba.</summary>
-        public Ventana Completa()
+        public Ventana PantallaCompleta()
         {
             if (FormBorderStyle == FormBorderStyle.FixedDialog)
             {

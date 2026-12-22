@@ -96,7 +96,7 @@ namespace Kexi.App
             foreach (var f in _items.Where(f => elegido.ProveedorId == null ? f == elegido : f.ProveedorId == elegido.ProveedorId).Where(f => f.Sugerido > 0)) p.Lineas.Add(Linea(f));
             if (p.Lineas.Count == 0) { Ui.Info(this, "Ya se pidió todo lo que le falta de ese proveedor. Lo puede ver en Pedidos a proveedores."); return; }
             using (var f = new PedidoEditForm(p))
-                if (f.Completa().ShowDialog(this) == DialogResult.OK) MostrarPedido(p.Id);
+                if (f.PantallaCompleta().ShowDialog(this) == DialogResult.OK) MostrarPedido(p.Id);
             Cargar();
         }
 
@@ -160,7 +160,7 @@ namespace Kexi.App
         private void Editar(Pedido p)
         {
             using (var f = new PedidoEditForm(p))
-                if (f.Completa().ShowDialog(this) == DialogResult.OK) MostrarPedido(p.Id);
+                if (f.PantallaCompleta().ShowDialog(this) == DialogResult.OK) MostrarPedido(p.Id);
             Cargar();
         }
 

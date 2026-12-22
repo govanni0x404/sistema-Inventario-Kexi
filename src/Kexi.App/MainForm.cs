@@ -279,7 +279,7 @@ namespace Kexi.App
         private void ElegirApariencia()
         {
             using (var f = new AparienciaForm())
-                if (f.Completa().ShowDialog(this) != DialogResult.OK) return;
+                if (f.PantallaCompleta().ShowDialog(this) != DialogResult.OK) return;
             ReabrirSolicitado = true;
             Close();
         }
@@ -287,7 +287,7 @@ namespace Kexi.App
         /// <summary>Cada sección del menú ocupa la pantalla completa.</summary>
         private void Abrir(Ventana f, bool refrescar = false)
         {
-            using (f) f.Completa().ShowDialog(this);
+            using (f) f.PantallaCompleta().ShowDialog(this);
             if (refrescar) RefrescarDatos();
             else RefrescarResumen();
         }
@@ -366,7 +366,7 @@ namespace Kexi.App
             bool restaurado;
             using (var f = new RespaldosForm())
             {
-                f.Completa().ShowDialog(this);
+                f.PantallaCompleta().ShowDialog(this);
                 restaurado = f.Restaurado;
             }
             if (restaurado)
@@ -409,7 +409,7 @@ namespace Kexi.App
         {
             using (var f = new ConfigForm(_cfg))
             {
-                if (f.Completa().ShowDialog(this) == DialogResult.OK)
+                if (f.PantallaCompleta().ShowDialog(this) == DialogResult.OK)
                     Ui.Info(this, "Configuración guardada. Reinicie Kexi para aplicar los cambios.");
             }
         }

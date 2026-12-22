@@ -78,7 +78,7 @@ namespace Kexi.App
         {
             Toma t = null;
             if (!Ui.Intentar(this, () => t = TomaRepo.Obtener(id)) || t == null) return;
-            using (var f = new TomaForm(t)) f.Completa().ShowDialog(this);
+            using (var f = new TomaForm(t)) f.PantallaCompleta().ShowDialog(this);
             Cargar();
         }
 

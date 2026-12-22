@@ -81,7 +81,7 @@ namespace Kexi.App
         private void VerHistorial()
         {
             if (Seleccionado == null) return;
-            using (var f = new KardexForm(Seleccionado)) f.Completa().ShowDialog(this);
+            using (var f = new KardexForm(Seleccionado)) f.PantallaCompleta().ShowDialog(this);
         }
 
         protected override bool Nuevo() => AbrirFicha(new Producto());

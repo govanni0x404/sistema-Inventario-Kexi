@@ -77,7 +77,7 @@ namespace Kexi.App
         private void Ver()
         {
             if (Actual == null) return;
-            using (var f = new CuentaForm(Actual.ClienteId)) f.Completa().ShowDialog(this);
+            using (var f = new CuentaForm(Actual.ClienteId)) f.PantallaCompleta().ShowDialog(this);
             Cargar();
         }
 
