@@ -25,12 +25,24 @@ namespace Kexi.App
 
         private readonly CheckBox _chkStockBajo = new CheckBox { Text = "Solo stock bajo", AutoSize = true, Margin = new Padding(12, 6, 3, 3) };
 
+        private readonly ComboBox _cboBodega = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 160, Margin = new Padding(3, 3, 3, 3) };
+
         public ProductosForm(bool soloStockBajo = false) : base("Productos", Sesion.Usuario.PuedeEditarCatalogo)
         {
             Size = new Size(1180, 680);
             MinimumSize = new Size(1040, 400);
             PanelFiltros.Controls.Add(new Label { Text = "Categoría:", AutoSize = true, Margin = new Padding(16, 7, 3, 3) });
             PanelFiltros.Controls.Add(_cboCategoria);
+            _cboBodega.Items.Add(new Opcion(null, "(Todas)"));
+            Ui.Intentar(this, () => { foreach (var b in BodegaRepo.Listar()) _cboBodega.Items.Add(new Opcion(b.Id, b.Nombre)); });
+            _cboBodega.SelectedIndex = 0;
+            if (_cboBodega.Items.Count > 2) // con una sola bodega no hace falta elegir
+            {
+                PanelFiltros.Controls.Add(new Label { Text = "Stock de:", AutoSize = true, Margin = new Padding(12, 7, 3, 3) });
+                PanelFiltros.Controls.Add(_cboBodega);
+                _cboCategoria.Width = _cboBodega.Width = 125;
+            }
+            _cboBodega.SelectedIndexChanged += (s, e) => Recargar();
             PanelFiltros.Controls.Add(_chkStockBajo);
             PanelFiltros.Controls.SetChildIndex(ChkInactivos, PanelFiltros.Controls.Count - 1);
             _chkStockBajo.Checked = soloStockBajo;
@@ -64,7 +76,7 @@ namespace Kexi.App
         };
 
         protected override List<Producto> Cargar(string filtro, bool inactivos) =>
-            ProductoRepo.Buscar(filtro, inactivos, (_cboCategoria.SelectedItem as Opcion)?.Id, soloStockBajo: _chkStockBajo.Checked);
+            ProductoRepo.Buscar(filtro, inactivos, (_cboCategoria.SelectedItem as Opcion)?.Id, soloStockBajo: _chkStockBajo.Checked, bodegaId: (_cboBodega.SelectedItem as Opcion)?.Id);
 
         private void VerHistorial()
         {
@@ -93,7 +105,7 @@ namespace Kexi.App
 
         protected override void FormatearCelda(Producto p, DataGridViewCellFormattingEventArgs e)
         {
-            if (e.ColumnIndex == 5 && p.StockBajo)
+            if (e.ColumnIndex == 5 && p.StockBajo && _cboBodega.SelectedIndex <= 0) // el mínimo es para todas las bodegas juntas
             {
                 e.CellStyle.ForeColor = Estilo.Error;
                 e.CellStyle.Font = Estilo.Negrita;

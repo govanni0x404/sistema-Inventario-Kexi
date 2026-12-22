@@ -36,39 +36,41 @@ namespace Kexi.Data
                 if (tipo.Signo == 0) AuditoriaRepo.Exigir(cn, tx, usuarioId, Permisos.Ajuste, "Su usuario no tiene permiso para corregir el stock con un conteo.");
                 if (!tipo.UsaProveedor) { doc.ProveedorId = null; doc.NumeroDocumento = null; }
 
+                int bodega = doc.BodegaId ?? BodegaRepo.IdDeEsteEquipo(cn, tx);
+                BodegaRepo.ExigirActiva(cn, tx, bodega);
                 var cambios = new List<(LineaInventario linea, decimal cantidad)>();
                 // Siempre en el mismo orden, para que dos equipos no se bloqueen entre sí
                 foreach (var l in doc.Lineas.OrderBy(x => x.ProductoId))
                 {
                     // Bloquea la fila: nadie más puede mover este stock hasta terminar
-                    var p = cn.QueryFirstOrDefault<Producto>(
-                        "SELECT ID, NOMBRE, TIPO_VENTA, STOCK FROM PRODUCTOS WHERE ID = @id FOR UPDATE WITH LOCK", new { id = l.ProductoId }, tx);
+                    var p = StockRepo.Bloquear(cn, tx, l.ProductoId);
                     if (p == null) throw new ValidacionException("Uno de los productos ya no existe.");
-                    ValidarLinea(l, p, tipo);
+                    ValidarCantidad(l, p, permiteCero: tipo.Signo == 0);
+                    p.Stock = StockRepo.Hay(cn, tx, p.Id, bodega);
 
                     if (tipo.Codigo == TipoInventario.Inicial &&
-                        cn.ExecuteScalar<int>("SELECT COUNT(*) FROM V_KARDEX WHERE PRODUCTO_ID = @id", new { id = p.Id }, tx) > 0)
+                        cn.ExecuteScalar<int>("SELECT COUNT(*) FROM V_KARDEX WHERE PRODUCTO_ID = @id AND BODEGA_ID = @bodega", new { id = p.Id, bodega }, tx) > 0)
                         throw new ValidacionException($"\"{p.Nombre}\" ya tiene movimientos: use una compra o un conteo en vez de stock inicial.");
 
                     var cantidad = tipo.Signo == 0 ? l.Cantidad - p.Stock : l.Cantidad * tipo.Signo;
                     if (tipo.Signo < 0 && p.Stock + cantidad < 0)
-                        throw new ValidacionException($"No hay stock suficiente de \"{p.Nombre}\": quedan {p.Stock:0.###} y quiere sacar {l.Cantidad:0.###}.");
+                        throw new ValidacionException($"No hay stock suficiente de \"{p.Nombre}\"{BodegaRepo.Donde(cn, tx, bodega)}: quedan {p.Stock:0.###} y quiere sacar {l.Cantidad:0.###}.");
                     if (cantidad != 0) cambios.Add((l, cantidad));
                 }
                 if (cambios.Count == 0)
                     throw new ValidacionException("Lo contado es igual al stock del sistema: no hay nada que ajustar.");
 
                 doc.Id = cn.ExecuteScalar<int>(
-                    "INSERT INTO INVENTARIO_DOCUMENTOS (TIPO, USUARIO_ID, PROVEEDOR_ID, NUMERO_DOCUMENTO, OBSERVACION, EQUIPO_ID) " +
-                    "VALUES (@Tipo, @usuarioId, @ProveedorId, @NumeroDocumento, @Observacion, @equipo) RETURNING ID",
-                    new { doc.Tipo, usuarioId, doc.ProveedorId, doc.NumeroDocumento, doc.Observacion, equipo = AuditoriaRepo.EquipoId(cn, tx) }, tx);
+                    "INSERT INTO INVENTARIO_DOCUMENTOS (TIPO, USUARIO_ID, PROVEEDOR_ID, NUMERO_DOCUMENTO, OBSERVACION, EQUIPO_ID, BODEGA_ID) " +
+                    "VALUES (@Tipo, @usuarioId, @ProveedorId, @NumeroDocumento, @Observacion, @equipo, @bodega) RETURNING ID",
+                    new { doc.Tipo, usuarioId, doc.ProveedorId, doc.NumeroDocumento, doc.Observacion, equipo = AuditoriaRepo.EquipoId(cn, tx), bodega }, tx);
 
                 foreach (var (l, cantidad) in cambios)
                 {
                     var costo = tipo.Signo > 0 ? l.CostoUnitario : null;
                     cn.Execute("INSERT INTO INVENTARIO_DETALLE (DOCUMENTO_ID, PRODUCTO_ID, CANTIDAD, COSTO_UNITARIO) VALUES (@doc, @prod, @cantidad, @costo)",
                         new { doc = doc.Id, prod = l.ProductoId, cantidad, costo }, tx);
-                    cn.Execute("UPDATE PRODUCTOS SET STOCK = STOCK + @cantidad WHERE ID = @id", new { cantidad, id = l.ProductoId }, tx);
+                    StockRepo.Mover(cn, tx, l.ProductoId, bodega, cantidad);
                     if (doc.ActualizarCosto && costo > 0)
                         cn.Execute("UPDATE PRODUCTOS SET COSTO = @costo, ACTUALIZADO_EN = CURRENT_TIMESTAMP WHERE ID = @id",
                             new { costo, id = l.ProductoId }, tx);
@@ -77,20 +79,20 @@ namespace Kexi.Data
         }
 
         /// <summary>Últimos movimientos de un producto, del más nuevo al más antiguo, con el saldo después de cada uno.</summary>
-        public static List<MovimientoKardex> Kardex(int productoId, int max = 500)
+        public static List<MovimientoKardex> Kardex(int productoId, int max = 500, int? bodegaId = null)
         {
             using (var cn = Db.Abrir())
                 return cn.Query<MovimientoKardex>(
-                    $"SELECT FIRST {Math.Max(1, max)} k.*, u.NOMBRE AS USUARIO_NOMBRE, pr.NOMBRE AS PROVEEDOR_NOMBRE FROM (" +
-                    "SELECT FECHA, ORIGEN, DETALLE_ID, MOVIMIENTO, CANTIDAD, COSTO_UNITARIO, DOCUMENTO, PROVEEDOR_ID, USUARIO_ID, OBSERVACION, " +
-                    "SUM(CANTIDAD) OVER (ORDER BY FECHA, ORIGEN, DETALLE_ID) AS SALDO FROM V_KARDEX WHERE PRODUCTO_ID = @productoId) k " +
+                    $"SELECT FIRST {Math.Max(1, max)} k.*, u.NOMBRE AS USUARIO_NOMBRE, pr.NOMBRE AS PROVEEDOR_NOMBRE, b.NOMBRE AS BODEGA_NOMBRE FROM (" +
+                    "SELECT FECHA, ORIGEN, DETALLE_ID, MOVIMIENTO, CANTIDAD, COSTO_UNITARIO, DOCUMENTO, PROVEEDOR_ID, USUARIO_ID, OBSERVACION, BODEGA_ID, " +
+                    "SUM(CANTIDAD) OVER (ORDER BY FECHA, ORIGEN, DETALLE_ID) AS SALDO FROM V_KARDEX WHERE PRODUCTO_ID = @productoId" + (bodegaId.HasValue ? " AND BODEGA_ID = @bodegaId" : "") + ") k JOIN BODEGAS b ON b.ID = k.BODEGA_ID " +
                     "LEFT JOIN USUARIOS u ON u.ID = k.USUARIO_ID LEFT JOIN PROVEEDORES pr ON pr.ID = k.PROVEEDOR_ID " +
-                    "ORDER BY k.FECHA DESC, k.ORIGEN DESC, k.DETALLE_ID DESC", new { productoId }).ToList();
+                    "ORDER BY k.FECHA DESC, k.ORIGEN DESC, k.DETALLE_ID DESC", new { productoId, bodegaId }).ToList();
         }
 
-        private static void ValidarLinea(LineaInventario l, Producto p, TipoInventario tipo)
+        internal static void ValidarCantidad(LineaInventario l, Producto p, bool permiteCero)
         {
-            if (l.Cantidad < 0 || (l.Cantidad == 0 && tipo.Signo != 0))
+            if (l.Cantidad < 0 || (l.Cantidad == 0 && !permiteCero))
                 throw new ValidacionException($"Ingrese la cantidad de \"{p.Nombre}\".");
             if (l.Cantidad > CantidadMaxima)
                 throw new ValidacionException($"La cantidad de \"{p.Nombre}\" es demasiado grande.");

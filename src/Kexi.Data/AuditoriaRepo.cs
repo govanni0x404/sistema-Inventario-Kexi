@@ -115,6 +115,11 @@ namespace Kexi.Data
                     "FROM INVENTARIO_DOCUMENTOS d JOIN TIPOS_INVENTARIO t ON t.CODIGO = d.TIPO JOIN USUARIOS u ON u.ID = d.USUARIO_ID LEFT JOIN EQUIPOS e ON e.ID = d.EQUIPO_ID " +
                     Donde("d.FECHA", "d.USUARIO_ID") + "ORDER BY d.FECHA DESC",
                     h => h.Detalle = h.Texto + (h.Monto > 1 ? $" y {h.Monto - 1} producto(s) más" : "") + (h.Detalle == null ? "" : " · " + h.Detalle));
+                Leer("STOCK", "SELECT d.ID, d.FECHA, u.NOMBRE AS QUIEN, e.NOMBRE AS EQUIPO, 'Trasladó mercadería' AS QUE, d.OBSERVACION AS DETALLE, " +
+                    "(SELECT COUNT(*) FROM TRASLADO_DETALLE x WHERE x.TRASLADO_ID = d.ID) AS MONTO, o.NOMBRE || ' → ' || h.NOMBRE AS TEXTO " +
+                    "FROM TRASLADOS d JOIN BODEGAS o ON o.ID = d.ORIGEN_ID JOIN BODEGAS h ON h.ID = d.DESTINO_ID JOIN USUARIOS u ON u.ID = d.USUARIO_ID JOIN EQUIPOS e ON e.ID = d.EQUIPO_ID " +
+                    Donde("d.FECHA", "d.USUARIO_ID") + "ORDER BY d.FECHA DESC",
+                    h => h.Detalle = $"{h.Texto}: {h.Monto} producto(s)" + (h.Detalle == null ? "" : " · " + h.Detalle));
                 Leer("DESCUENTOS", "SELECT * FROM (SELECT v.ID, v.FECHA, u.NOMBRE AS QUIEN, e.NOMBRE AS EQUIPO, 'Hizo un descuento' AS QUE, a.NOMBRE AS DETALLE, v.FOLIO AS OTRO, " +
                     "v.DESCUENTO + (SELECT SUM(d.DESCUENTO) FROM VENTA_DETALLE d WHERE d.VENTA_ID = v.ID) AS MONTO " +
                     "FROM VENTAS v JOIN SESIONES_CAJA s ON s.ID = v.SESION_CAJA_ID JOIN USUARIOS u ON u.ID = s.USUARIO_ID JOIN EQUIPOS e ON e.ID = s.EQUIPO_ID " +

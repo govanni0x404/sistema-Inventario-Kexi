@@ -141,7 +141,7 @@ namespace Kexi.Data
         private static void GuardarLote(FbConnection cn, FbTransaction tx, List<FilaImportacion> lote, int usuarioId, string observacion,
             Dictionary<string, int> categorias, Dictionary<string, int> proveedores)
         {
-            int documento = 0;
+            int documento = 0, bodega = BodegaRepo.IdDeEsteEquipo(cn, tx);
             foreach (var f in lote)
             {
                 int? categoria = f.Categoria == null ? (int?)null : categorias[Clave(f.Categoria)];
@@ -165,18 +165,19 @@ namespace Kexi.Data
 
                 var stock = f.Stock ?? 0;
                 int nuevo = cn.ExecuteScalar<int>(
-                    "INSERT INTO PRODUCTOS (NOMBRE, CATEGORIA_ID, PROVEEDOR_ID, TIPO_VENTA, COSTO, PRECIO_VENTA, AFECTO_IVA, STOCK_MINIMO, STOCK) " +
-                    "VALUES (@Nombre, @categoria, @proveedor, @tipo, @costo, @PrecioVenta, @iva, @minimo, @stock) RETURNING ID",
-                    new { f.Nombre, categoria, proveedor, tipo = f.TipoVenta ?? TiposVenta.Unidad, costo = f.Costo ?? 0, f.PrecioVenta, iva = f.AfectoIva ?? true, minimo = f.StockMinimo ?? 0, stock }, tx);
+                    "INSERT INTO PRODUCTOS (NOMBRE, CATEGORIA_ID, PROVEEDOR_ID, TIPO_VENTA, COSTO, PRECIO_VENTA, AFECTO_IVA, STOCK_MINIMO) " +
+                    "VALUES (@Nombre, @categoria, @proveedor, @tipo, @costo, @PrecioVenta, @iva, @minimo) RETURNING ID",
+                    new { f.Nombre, categoria, proveedor, tipo = f.TipoVenta ?? TiposVenta.Unidad, costo = f.Costo ?? 0, f.PrecioVenta, iva = f.AfectoIva ?? true, minimo = f.StockMinimo ?? 0 }, tx);
                 ProductoRepo.InsertarPrincipal(cn, tx, nuevo, f.CodigoBarras.Length > 0 ? f.CodigoBarras : ProductoRepo.GenerarCodigoLibre(cn, tx, nuevo, Enumerable.Empty<string>()));
 
                 if (stock <= 0) continue;
                 // El stock queda explicado en el kardex, como cualquier otro movimiento
                 if (documento == 0)
-                    documento = cn.ExecuteScalar<int>("INSERT INTO INVENTARIO_DOCUMENTOS (TIPO, USUARIO_ID, OBSERVACION, EQUIPO_ID) VALUES (@tipo, @usuarioId, @observacion, @equipo) RETURNING ID",
-                        new { tipo = TipoInventario.Inicial, usuarioId, observacion, equipo = AuditoriaRepo.EquipoId(cn, tx) }, tx);
+                    documento = cn.ExecuteScalar<int>("INSERT INTO INVENTARIO_DOCUMENTOS (TIPO, USUARIO_ID, OBSERVACION, EQUIPO_ID, BODEGA_ID) VALUES (@tipo, @usuarioId, @observacion, @equipo, @bodega) RETURNING ID",
+                        new { tipo = TipoInventario.Inicial, usuarioId, observacion, equipo = AuditoriaRepo.EquipoId(cn, tx), bodega }, tx);
                 cn.Execute("INSERT INTO INVENTARIO_DETALLE (DOCUMENTO_ID, PRODUCTO_ID, CANTIDAD, COSTO_UNITARIO) VALUES (@documento, @nuevo, @stock, @costo)",
                     new { documento, nuevo, stock, costo = f.Costo > 0 ? f.Costo : null }, tx);
+                StockRepo.Mover(cn, tx, nuevo, bodega, stock);
             }
         }
 

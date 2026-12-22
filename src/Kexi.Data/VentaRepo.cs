@@ -28,12 +28,12 @@ namespace Kexi.Data
                 v.IvaPorcentaje = decimal.Parse(Config(cn, tx, "IVA_PORCENTAJE", "19"), CultureInfo.InvariantCulture);
                 ValidarPagos(v);
 
+                int bodega = BodegaRepo.IdDeCaja(cn, tx, v.SesionCajaId);
                 // Siempre en el mismo orden, para que dos cajas no se bloqueen entre sí
                 var costos = new Dictionary<int, long>();
                 foreach (var g in v.Lineas.GroupBy(l => l.ProductoId).OrderBy(g => g.Key))
                 {
-                    var p = cn.QueryFirstOrDefault<Producto>(
-                        "SELECT ID, NOMBRE, TIPO_VENTA, STOCK, COSTO, AFECTO_IVA, ACTIVO FROM PRODUCTOS WHERE ID = @id FOR UPDATE WITH LOCK", new { id = g.Key }, tx);
+                    var p = StockRepo.Bloquear(cn, tx, g.Key);
                     if (p == null || !p.Activo) throw new ValidacionException($"\"{g.First().Descripcion}\" ya no está disponible para la venta.");
                     foreach (var l in g)
                     {
@@ -41,20 +41,21 @@ namespace Kexi.Data
                             throw new ValidacionException($"\"{p.Nombre}\" se vende por unidad: la cantidad debe ser un número entero.");
                         l.AfectoIva = p.AfectoIva;
                     }
+                    p.Stock = StockRepo.Hay(cn, tx, p.Id, bodega);
                     var unidades = g.Sum(l => l.UnidadesStock);
                     if (unidades != Math.Round(unidades, 3)) throw new ValidacionException($"\"{p.Nombre}\": use como máximo 3 decimales.");
                     if (unidades > p.Stock && !permitirSinStock)
-                        throw new ValidacionException($"No hay stock suficiente de \"{p.Nombre}\": quedan {p.Stock:0.###} y se quieren vender {unidades:0.###}.");
+                        throw new ValidacionException($"No hay stock suficiente de \"{p.Nombre}\"{BodegaRepo.Donde(cn, tx, bodega)}: quedan {p.Stock:0.###} y se quieren vender {unidades:0.###}.");
                     costos[p.Id] = p.Costo;
-                    cn.Execute("UPDATE PRODUCTOS SET STOCK = STOCK - @unidades WHERE ID = @id", new { unidades, id = p.Id }, tx);
+                    StockRepo.Mover(cn, tx, p.Id, bodega, -unidades);
                 }
 
                 // El folio se toma al final: así las otras cajas esperan lo mínimo y no quedan números saltados
                 cn.Execute("UPDATE FOLIOS SET ULTIMO = ULTIMO + 1 WHERE TIPO = 'COMPROBANTE'", transaction: tx);
                 v.Folio = cn.ExecuteScalar<int>("SELECT ULTIMO FROM FOLIOS WHERE TIPO = 'COMPROBANTE'", transaction: tx);
                 v.Id = cn.ExecuteScalar<int>(
-                    "INSERT INTO VENTAS (FOLIO, SESION_CAJA_ID, CLIENTE_ID, DESCUENTO, DESCUENTO_AUTORIZA_ID, IVA_PORCENTAJE) VALUES (@Folio, @SesionCajaId, @ClienteId, @Descuento, @DescuentoAutorizaId, @IvaPorcentaje) RETURNING ID",
-                    new { v.Folio, v.SesionCajaId, v.ClienteId, v.Descuento, v.DescuentoAutorizaId, v.IvaPorcentaje }, tx);
+                    "INSERT INTO VENTAS (FOLIO, SESION_CAJA_ID, BODEGA_ID, CLIENTE_ID, DESCUENTO, DESCUENTO_AUTORIZA_ID, IVA_PORCENTAJE) VALUES (@Folio, @SesionCajaId, @bodega, @ClienteId, @Descuento, @DescuentoAutorizaId, @IvaPorcentaje) RETURNING ID",
+                    new { v.Folio, v.SesionCajaId, bodega, v.ClienteId, v.Descuento, v.DescuentoAutorizaId, v.IvaPorcentaje }, tx);
                 foreach (var l in v.Lineas)
                     cn.Execute("INSERT INTO VENTA_DETALLE (VENTA_ID, PRODUCTO_ID, DESCRIPCION, CANTIDAD, FACTOR, PRECIO_UNITARIO, DESCUENTO, COSTO_UNITARIO, AFECTO_IVA) " +
                                "VALUES (@venta, @ProductoId, @Descripcion, @Cantidad, @Factor, @PrecioUnitario, @Descuento, @costo, @AfectoIva)",

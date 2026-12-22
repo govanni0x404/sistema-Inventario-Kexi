@@ -85,6 +85,7 @@ namespace Kexi.App
                 {
                     try
                     {
+                        if (cfg.Modo == ModoEquipo.Caja && !RespaldarAntesDeActualizar(cfg)) return false;
                         Migrador.Ejecutar(permitirCambios: cfg.Modo == ModoEquipo.Caja);
                         return true;
                     }
@@ -108,6 +109,19 @@ namespace Kexi.App
                     using (var f = new ConfigForm(cfg))
                         if (f.ShowDialog() == DialogResult.OK) cfg = ConfigEquipo.Cargar();
                 }
+            }
+        }
+
+        /// <summary>Una versión nueva puede cambiar la base de datos: antes se guarda una copia. false = la persona prefirió no seguir.</summary>
+        private static bool RespaldarAntesDeActualizar(ConfigEquipo cfg)
+        {
+            int actual = Migrador.VersionActual();
+            if (actual == 0 || actual >= Migrador.VersionPrograma) return true; // base nueva, o ya está al día
+            try { RespaldoRepo.Crear(cfg.CarpetaRespaldos, TipoRespaldo.AntesDeActualizar); return true; }
+            catch (Exception ex)
+            {
+                return MessageBox.Show("Kexi se va a actualizar, pero no pudo guardar una copia de seguridad antes:\n\n" + ex.Message + "\n\n¿Actualizar de todas formas?",
+                    "Kexi", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) == DialogResult.Yes;
             }
         }
 

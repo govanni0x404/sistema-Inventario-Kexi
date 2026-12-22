@@ -29,6 +29,7 @@ namespace Kexi.App
         // Descuento general: en pesos, o en porcentaje (se recalcula si cambia la venta)
         private long _descuentoMonto;
         private decimal _descuentoPorcentaje;
+        private int? _bodegaId; // de donde vende este equipo
         private Cliente _cliente;
         private Usuario _autoriza; // quien permitió los descuentos de esta venta
 
@@ -107,7 +108,7 @@ namespace Kexi.App
             {
                 if (_grilla.Rows.Count > 0 && !Ui.Confirmar(this, "Hay una venta sin cobrar. ¿Salir y perderla?")) e.Cancel = true;
             };
-            Load += (s, e) => CargarBotones();
+            Load += (s, e) => { Ui.Intentar(this, () => _bodegaId = BodegaRepo.DeEsteEquipo().Id); CargarBotones(); };
             Shown += (s, e) => _txtEscanear.Focus();
             Refrescar();
         }
@@ -129,7 +130,7 @@ namespace Kexi.App
                 {
                     _grilla.EndEdit();
                     Producto actual = null; // se lee de nuevo: el precio o el stock pueden haber cambiado
-                    if (!Ui.Intentar(this, () => actual = ProductoRepo.Obtener(p.Id))) return;
+                    if (!Ui.Intentar(this, () => actual = ProductoRepo.Obtener(p.Id, _bodegaId))) return;
                     if (actual == null || !actual.Activo) Avisar($"\"{p.Nombre}\" ya no está disponible.", true);
                     else Agregar(actual, null, 1, pesoIndicado: false);
                 };
@@ -189,14 +190,14 @@ namespace Kexi.App
 
             Producto p = null;
             ProductoCodigo c = null;
-            if (!Ui.Intentar(this, () => p = ProductoRepo.BuscarPorCodigo(texto, out c))) return;
+            if (!Ui.Intentar(this, () => p = ProductoRepo.BuscarPorCodigo(texto, out c, _bodegaId))) return;
             if (p != null) Agregar(p, c, veces, pesoIndicado: m.Success);
             else BuscarEnLista(texto, veces);
         }
 
         private void BuscarEnLista(string texto, decimal veces)
         {
-            using (var f = new SelectorProductoForm(texto))
+            using (var f = new SelectorProductoForm(texto, _bodegaId))
                 if (f.ShowDialog(this) == DialogResult.OK) Agregar(f.Elegido, null, veces, pesoIndicado: false);
                 else { _txtEscanear.Focus(); _txtEscanear.SelectAll(); }
         }

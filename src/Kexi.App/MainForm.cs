@@ -113,10 +113,12 @@ namespace Kexi.App
             if (u.Puede(Permisos.Ajuste)) inventario.Add(Item("Conteo y ajuste", Keys.F9, () => Abrir(new InventarioForm(ModoInventario.Conteo))));
             if (u.PuedeEditarCatalogo)
             {
+                inventario.Add(Item("Traslado entre bodegas", Keys.None, AbrirTraslado));
                 inventario.Add(new ToolStripSeparator());
                 inventario.Add(Item("Historial de un producto", Keys.F7, () => Abrir(new KardexForm(null))));
                 inventario.Add(Item("Productos con stock bajo", Keys.None, () => Abrir(new ProductosForm(soloStockBajo: true))));
             }
+            if (u.EsAdmin) inventario.Add(Item("Bodegas...", Keys.None, () => Abrir(new BodegasForm(), refrescar: true)));
             if (inventario.Count > 0) opciones.Add(Grupo("Inventario", Icono.Bodega, inventario));
 
             if (u.Puede(Permisos.Reportes)) // muestran costos y ganancias
@@ -242,6 +244,14 @@ namespace Kexi.App
             else RefrescarResumen();
         }
 
+        private void AbrirTraslado()
+        {
+            int bodegas = 0;
+            if (!Ui.Intentar(this, () => bodegas = BodegaRepo.Listar().Count)) return;
+            if (bodegas < 2) { Ui.Aviso(this, "Hoy hay una sola bodega. Un administrador puede crear otra en Inventario > Bodegas."); return; }
+            Abrir(new InventarioForm(ModoInventario.Traslado));
+        }
+
         private void AbrirVenta()
         {
             var sesion = CajaForm.ObtenerParaVender(this);
@@ -269,9 +279,10 @@ namespace Kexi.App
             {
                 var negocio = ConfigNegocio.Obtener("NEGOCIO_NOMBRE", "Mi Negocio");
                 _lblNegocio.Text = negocio;
+                var bodega = BodegaRepo.Listar().Count > 1 ? " · " + BodegaRepo.DeEsteEquipo().Nombre : "";
                 _conRed = true;
                 _lblConexion.ForeColor = Estilo.Ok;
-                _lblConexion.Text = $"● {_cfg.NombreEquipo} · {modo} · BD en {_cfg.Servidor}";
+                _lblConexion.Text = $"● {_cfg.NombreEquipo} · {modo} · BD en {_cfg.Servidor}{bodega}";
             }
             catch (Exception ex)
             {

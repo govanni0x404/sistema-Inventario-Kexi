@@ -180,13 +180,16 @@ namespace Kexi.App
                 case ComboBox l:
                     l.FlatStyle = FlatStyle.Flat;
                     break;
+                case ListBox lista:
+                    lista.BorderStyle = BorderStyle.FixedSingle;
+                    break;
                 case GroupBox g:
                     g.ForeColor = Estilo.Texto;
                     break;
                 case DataGridView _:
                     return;
             }
-            if (c is TextBoxBase || c is ComboBox) { c.BackColor = Estilo.Campo; c.ForeColor = Estilo.Texto; }
+            if (c is TextBoxBase || c is ComboBox || c is ListBox) { c.BackColor = Estilo.Campo; c.ForeColor = Estilo.Texto; }
             foreach (Control hijo in c.Controls) Oscurecer(hijo);
             c.ControlAdded += (s, e) => Oscurecer(e.Control);
         }

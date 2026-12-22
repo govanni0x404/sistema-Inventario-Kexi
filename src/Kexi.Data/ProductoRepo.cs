@@ -10,9 +10,15 @@ namespace Kexi.Data
 {
     public static class ProductoRepo
     {
+        internal const string StockTotal = "COALESCE((SELECT SUM(k.CANTIDAD) FROM STOCKS k WHERE k.PRODUCTO_ID = p.ID), 0)";
+
+        /// <summary>La consulta de productos con el stock de una sola bodega (null = todas).</summary>
+        private static string SelectDe(int? bodegaId, string primeros = "") => string.Format(bodegaId == null ? Select
+            : Select.Replace("k.PRODUCTO_ID = p.ID)", $"k.PRODUCTO_ID = p.ID AND k.BODEGA_ID = {bodegaId})"), primeros);
+
         internal const string Select =
             "SELECT {0} p.ID, cp.CODIGO_BARRAS, p.NOMBRE, p.CATEGORIA_ID, p.PROVEEDOR_ID, p.TIPO_VENTA, p.COSTO, p.PRECIO_VENTA, " +
-            "p.AFECTO_IVA, p.STOCK, p.STOCK_MINIMO, p.BOTON_VENTA, p.ACTIVO, c.NOMBRE AS CATEGORIA_NOMBRE, pr.NOMBRE AS PROVEEDOR_NOMBRE " +
+            "p.AFECTO_IVA, " + StockTotal + " AS STOCK, p.STOCK_MINIMO, p.BOTON_VENTA, p.ACTIVO, c.NOMBRE AS CATEGORIA_NOMBRE, pr.NOMBRE AS PROVEEDOR_NOMBRE " +
             "FROM PRODUCTOS p LEFT JOIN CATEGORIAS c ON c.ID = p.CATEGORIA_ID LEFT JOIN PROVEEDORES pr ON pr.ID = p.PROVEEDOR_ID " +
             "LEFT JOIN PRODUCTO_CODIGOS cp ON cp.PRODUCTO_ID = p.ID AND cp.ES_PRINCIPAL ";
 
@@ -20,14 +26,14 @@ namespace Kexi.Data
         /// Busca por código de barras exacto (principal o de pack), o por palabras del nombre
         /// (ej: "leche ent" encuentra "Leche Entera 1L"), sin importar tildes ni mayúsculas. Devuelve como máximo <paramref name="max"/> filas.
         /// </summary>
-        public static List<Producto> Buscar(string texto, bool incluirInactivos = false, int? categoriaId = null, int max = 300, bool soloStockBajo = false)
+        public static List<Producto> Buscar(string texto, bool incluirInactivos = false, int? categoriaId = null, int max = 300, bool soloStockBajo = false, int? bodegaId = null)
         {
             // Primero se eligen y ordenan solo los ID; categoría, proveedor y código se buscan nada más que para las filas que se
             // muestran. Con 10.000 productos tarda cerca de un tercio menos que ordenar todo junto.
             var sql = new StringBuilder($"SELECT FIRST {Math.Max(1, max)} p.ID FROM PRODUCTOS p WHERE 1=1 ");
             var prm = new DynamicParameters();
             if (!incluirInactivos) sql.Append("AND p.ACTIVO ");
-            if (soloStockBajo) sql.Append("AND p.STOCK_MINIMO > 0 AND p.STOCK <= p.STOCK_MINIMO ");
+            if (soloStockBajo) sql.Append("AND p.STOCK_MINIMO > 0 AND " + StockTotal + " <= p.STOCK_MINIMO ");
             if (categoriaId.HasValue) { sql.Append("AND p.CATEGORIA_ID = @cat "); prm.Add("cat", categoriaId.Value); }
 
             var t = (texto ?? "").Trim();
@@ -48,7 +54,7 @@ namespace Kexi.Data
             }
             const string orden = "ORDER BY p.NOMBRE COLLATE UNICODE_CI_AI, p.ID";
             sql.Append(orden);
-            var completa = string.Format(Select, "").Replace("FROM PRODUCTOS p ", $"FROM ({sql}) s JOIN PRODUCTOS p ON p.ID = s.ID ") + orden;
+            var completa = SelectDe(bodegaId).Replace("FROM PRODUCTOS p ", $"FROM ({sql}) s JOIN PRODUCTOS p ON p.ID = s.ID ") + orden;
 
             using (var cn = Db.Abrir())
                 return cn.Query<Producto>(completa, prm).ToList();
@@ -65,22 +71,22 @@ namespace Kexi.Data
         public static int ContarStockBajo()
         {
             using (var cn = Db.Abrir())
-                return cn.ExecuteScalar<int>("SELECT COUNT(*) FROM PRODUCTOS p WHERE p.ACTIVO AND p.STOCK_MINIMO > 0 AND p.STOCK <= p.STOCK_MINIMO");
+                return cn.ExecuteScalar<int>("SELECT COUNT(*) FROM PRODUCTOS p WHERE p.ACTIVO AND p.STOCK_MINIMO > 0 AND " + StockTotal + " <= p.STOCK_MINIMO");
         }
 
         /// <summary>
         /// Producto activo que tiene exactamente ese código de barras (o null).
         /// <paramref name="factor"/>: unidades que representa el código (1 = unidad, 6 = pack de 6).
         /// </summary>
-        public static Producto BuscarPorCodigo(string codigo, out decimal factor)
+        public static Producto BuscarPorCodigo(string codigo, out decimal factor, int? bodegaId = null)
         {
-            var p = BuscarPorCodigo(codigo, out ProductoCodigo c);
+            var p = BuscarPorCodigo(codigo, out ProductoCodigo c, bodegaId);
             factor = c?.Factor ?? 1;
             return p;
         }
 
         /// <summary>Igual, pero entrega el código completo (con el precio y la descripción del pack).</summary>
-        public static Producto BuscarPorCodigo(string codigo, out ProductoCodigo c)
+        public static Producto BuscarPorCodigo(string codigo, out ProductoCodigo c, int? bodegaId = null)
         {
             c = null;
             codigo = (codigo ?? "").Trim();
@@ -91,18 +97,18 @@ namespace Kexi.Data
                     "SELECT PRODUCTO_ID, CODIGO_BARRAS, FACTOR, PRECIO_PACK, DESCRIPCION FROM PRODUCTO_CODIGOS WHERE CODIGO_BARRAS = @codigo", new { codigo });
                 if (c == null) return null;
                 var id = c.ProductoId;
-                return cn.QueryFirstOrDefault<Producto>(string.Format(Select, "") + "WHERE p.ID = @id AND p.ACTIVO", new { id });
+                return cn.QueryFirstOrDefault<Producto>(SelectDe(bodegaId) + "WHERE p.ID = @id AND p.ACTIVO", new { id });
             }
         }
 
-        public static Producto Obtener(int id)
+        public static Producto Obtener(int id, int? bodegaId = null)
         {
-            using (var cn = Db.Abrir()) return Completo(cn, null, id);
+            using (var cn = Db.Abrir()) return Completo(cn, null, id, bodegaId);
         }
 
-        private static Producto Completo(IDbConnection cn, IDbTransaction tx, int id)
+        private static Producto Completo(IDbConnection cn, IDbTransaction tx, int id, int? bodegaId = null)
         {
-            var p = cn.QueryFirstOrDefault<Producto>(string.Format(Select, "") + "WHERE p.ID = @id", new { id }, tx);
+            var p = cn.QueryFirstOrDefault<Producto>(SelectDe(bodegaId) + "WHERE p.ID = @id", new { id }, tx);
             if (p != null)
                 p.Codigos = cn.Query<ProductoCodigo>(
                     "SELECT ID, PRODUCTO_ID, CODIGO_BARRAS, FACTOR, PRECIO_PACK, DESCRIPCION FROM PRODUCTO_CODIGOS " +

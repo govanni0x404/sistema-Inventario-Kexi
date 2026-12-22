@@ -273,6 +273,61 @@ namespace Kexi.App
         }
     }
 
+    // ======================= BODEGAS =======================
+    internal class BodegasForm : ListaBaseForm<Bodega>
+    {
+        public BodegasForm() : base("Bodegas", Sesion.Usuario.EsAdmin) { Size = new System.Drawing.Size(820, 520); }
+
+        protected override IEnumerable<Columna<Bodega>> Columnas() => new[]
+        {
+            new Columna<Bodega>("Nombre", b => b.Nombre, 200),
+            new Columna<Bodega>("Principal", b => b.EsPrincipal ? "Sí" : "", 60),
+            new Columna<Bodega>("Equipos que venden de aquí", b => b.EsPrincipal ? "Todos los demás" + (string.IsNullOrEmpty(b.Equipos) ? "" : " y " + b.Equipos) : b.Equipos, 240),
+            new Columna<Bodega>("Estado", b => b.Activo ? "Activa" : "Inactiva", 70)
+        };
+
+        protected override List<Bodega> Cargar(string filtro, bool inactivos) =>
+            BodegaRepo.Listar(inactivos).FindAll(b => filtro.Length == 0 || b.Nombre.IndexOf(filtro, System.StringComparison.OrdinalIgnoreCase) >= 0);
+        protected override bool Nuevo() => Editar(new Bodega());
+        protected override bool Editar(Bodega b)
+        {
+            using (var f = new BodegaEditForm(b)) return f.ShowDialog(this) == DialogResult.OK;
+        }
+        protected override bool EsActivo(Bodega b) => b.Activo;
+        protected override void CambiarActivo(Bodega b, bool activo) => BodegaRepo.CambiarActivo(b.Id, activo);
+        protected override bool MismoItem(Bodega a, Bodega b) => a.Id == b.Id;
+    }
+
+    internal class BodegaEditForm : Ventana
+    {
+        public BodegaEditForm(Bodega b)
+        {
+            Ui.EstiloDialogo(this, b.Id == 0 ? "Nueva bodega" : "Editar bodega", 460, 370);
+            var t = Ui.Tabla(90);
+            var nombre = Ui.Campo(t, "Nombre:", Ui.Texto(60));
+            nombre.Text = b.Nombre;
+            var principal = Ui.Completo(t, new CheckBox { Text = "Es la bodega principal", AutoSize = true, Checked = b.EsPrincipal, Enabled = !b.EsPrincipal });
+            Ui.Completo(t, new Label { Text = "Equipos que venden desde esta bodega. Los que no estén en ninguna usan la principal.", ForeColor = Estilo.TextoSuave, AutoSize = true, Margin = new Padding(3, 8, 3, 3) });
+            var lista = Ui.Completo(t, new CheckedListBox { Height = 150, CheckOnClick = true, IntegralHeight = false });
+            var equipos = new List<(int id, string nombre, int? bodegaId)>();
+            Ui.Intentar(this, () => { equipos = BodegaRepo.Equipos(); foreach (var e in equipos) lista.Items.Add(e.nombre, b.Id != 0 && e.bodegaId == b.Id); });
+
+            var btnGuardar = Ui.Boton("Guardar");
+            var btnCancelar = Ui.Boton("Cancelar");
+            btnCancelar.DialogResult = DialogResult.Cancel;
+            Controls.Add(t);
+            Controls.Add(Ui.BarraBotones(btnGuardar, btnCancelar));
+            AcceptButton = btnGuardar;
+            CancelButton = btnCancelar;
+            btnGuardar.Click += (s, e) =>
+            {
+                var elegidos = new List<int>();
+                foreach (int i in lista.CheckedIndices) elegidos.Add(equipos[i].id);
+                if (Ui.Intentar(this, () => BodegaRepo.Guardar(new Bodega { Id = b.Id, Nombre = nombre.Text, EsPrincipal = principal.Checked }, elegidos))) DialogResult = DialogResult.OK;
+            };
+        }
+    }
+
     // ======================= USUARIOS =======================
     internal class UsuariosForm : ListaBaseForm<Usuario>
     {

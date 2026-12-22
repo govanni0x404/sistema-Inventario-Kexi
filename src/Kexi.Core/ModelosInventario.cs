@@ -19,10 +19,24 @@ namespace Kexi.Core
         public override string ToString() => Nombre;
     }
 
+    public class Bodega
+    {
+        public int Id { get; set; }
+        public string Nombre { get; set; }
+        /// <summary>La que usan los equipos que no tienen otra asignada.</summary>
+        public bool EsPrincipal { get; set; }
+        public bool Activo { get; set; } = true;
+        /// <summary>Solo lectura: nombres de los equipos que venden de aquí.</summary>
+        public string Equipos { get; set; }
+        public override string ToString() => Nombre;
+    }
+
     public class DocumentoInventario
     {
         public int Id { get; set; }
         public string Tipo { get; set; }
+        /// <summary>null = la bodega de este equipo.</summary>
+        public int? BodegaId { get; set; }
         public int? ProveedorId { get; set; }
         public string NumeroDocumento { get; set; }
         public string Observacion { get; set; }
@@ -51,6 +65,7 @@ namespace Kexi.Core
         public string Documento { get; set; }
         public string ProveedorNombre { get; set; }
         public string UsuarioNombre { get; set; }
+        public string BodegaNombre { get; set; }
         public string Observacion { get; set; }
     }
 }

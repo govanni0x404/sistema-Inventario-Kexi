@@ -8,7 +8,7 @@ using Kexi.Data;
 
 namespace Kexi.App
 {
-    internal enum ModoInventario { Entrada, Salida, Conteo }
+    internal enum ModoInventario { Entrada, Salida, Conteo, Traslado }
 
     // ======================= ENTRADA / SALIDA / CONTEO =======================
     /// <summary>
@@ -28,12 +28,15 @@ namespace Kexi.App
         private readonly DataGridView _grilla = Ui.Grilla();
         private readonly Label _lblResumen = new Label { AutoSize = true, Font = Estilo.Negrita, Margin = new Padding(3, 8, 20, 3) };
         private readonly CheckBox _chkCosto = new CheckBox { Text = "Guardar como nuevo costo del producto", AutoSize = true, Checked = true, Margin = new Padding(3, 7, 3, 3) };
+        private readonly ComboBox _cboBodega = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList };
+        private readonly ComboBox _cboDestino = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList };
         private bool _guardado;
+        private int? BodegaId => (_cboBodega.SelectedItem as Bodega)?.Id;
 
         public InventarioForm(ModoInventario modo)
         {
             _modo = modo;
-            Text = modo == ModoInventario.Entrada ? "Entrada de mercadería" : modo == ModoInventario.Salida ? "Salida o merma" : "Conteo y ajuste de stock";
+            Text = modo == ModoInventario.Entrada ? "Entrada de mercadería" : modo == ModoInventario.Salida ? "Salida o merma" : modo == ModoInventario.Traslado ? "Traslado entre bodegas" : "Conteo y ajuste de stock";
             Font = Estilo.Normal;
             StartPosition = FormStartPosition.CenterParent;
             Size = new Size(960, 680);
@@ -46,13 +49,20 @@ namespace Kexi.App
             t.Dock = DockStyle.Top;
             t.AutoSize = true;
             t.AutoScroll = false;
-            if (modo != ModoInventario.Conteo)
+            CargarBodegas();
+            if (modo == ModoInventario.Traslado)
+            {
+                Ui.Campo(t, "Sale de:", _cboBodega);
+                Ui.Campo(t, "Llega a:", _cboDestino);
+            }
+            else if (_cboBodega.Items.Count > 1) Ui.Campo(t, "Bodega:", _cboBodega);
+            if (modo == ModoInventario.Entrada || modo == ModoInventario.Salida)
             {
                 Ui.Campo(t, "Motivo:", _cboTipo);
                 Ui.Campo(t, "Proveedor:", _cboProveedor);
                 Ui.Campo(t, "N° factura o guía:", _txtNumero);
             }
-            else
+            else if (modo == ModoInventario.Conteo)
             {
                 Ui.Completo(t, new Label
                 {
@@ -95,6 +105,7 @@ namespace Kexi.App
                 _txtEscanear.Focus();
             };
             _cboTipo.SelectedIndexChanged += (s, e) => CambioTipo();
+            _cboBodega.SelectedIndexChanged += (s, e) => CambioBodega();
             _grilla.CellEndEdit += (s, e) => CeldaEditada(e.RowIndex, e.ColumnIndex);
             FormClosing += (s, e) =>
             {
@@ -104,6 +115,37 @@ namespace Kexi.App
             CargarListas();
             Resumir();
             Shown += (s, e) => _txtEscanear.Focus();
+        }
+
+        private void CargarBodegas()
+        {
+            Ui.Intentar(this, () =>
+            {
+                int mia = BodegaRepo.DeEsteEquipo().Id;
+                foreach (var b in BodegaRepo.Listar())
+                {
+                    _cboBodega.Items.Add(b);
+                    _cboDestino.Items.Add(b);
+                    if (b.Id == mia) _cboBodega.SelectedItem = b;
+                    else if (_cboDestino.SelectedIndex < 0) _cboDestino.SelectedItem = b;
+                }
+            });
+        }
+
+        /// <summary>El stock que se muestra es el de la bodega elegida: se vuelve a leer.</summary>
+        private void CambioBodega()
+        {
+            _grilla.EndEdit();
+            Ui.Intentar(this, () =>
+            {
+                foreach (DataGridViewRow f in _grilla.Rows)
+                {
+                    var p = ProductoRepo.Obtener(((Producto)f.Tag).Id, BodegaId);
+                    f.Tag = p;
+                    f.Cells[ColStock].Value = Ui.FormatoCantidad(p.Stock, p.EsPeso);
+                    CeldaEditada(f.Index, ColCantidad);
+                }
+            });
         }
 
         private void CrearColumnas()
@@ -135,6 +177,7 @@ namespace Kexi.App
         {
             Ui.Intentar(this, () =>
             {
+                if (_modo == ModoInventario.Traslado) return;
                 foreach (var tipo in InventarioRepo.Tipos(_modo == ModoInventario.Entrada ? 1 : _modo == ModoInventario.Salida ? -1 : 0))
                     _cboTipo.Items.Add(tipo);
                 _cboProveedor.Items.Add(new Opcion(null, "(Sin proveedor)"));
@@ -178,14 +221,14 @@ namespace Kexi.App
             if (texto.Length == 0) return;
             Producto p = null;
             decimal factor = 1;
-            if (!Ui.Intentar(this, () => p = ProductoRepo.BuscarPorCodigo(texto, out factor))) return;
+            if (!Ui.Intentar(this, () => p = ProductoRepo.BuscarPorCodigo(texto, out factor, BodegaId))) return;
             if (p != null) Agregar(p, factor);
             else BuscarEnLista(texto);
         }
 
         private void BuscarEnLista(string texto)
         {
-            using (var f = new SelectorProductoForm(texto))
+            using (var f = new SelectorProductoForm(texto, BodegaId))
                 if (f.ShowDialog(this) == DialogResult.OK) Agregar(f.Elegido, null);
                 else { _txtEscanear.Focus(); _txtEscanear.SelectAll(); }
         }
@@ -251,6 +294,7 @@ namespace Kexi.App
             if (!Ui.LeerDecimal(texto, out cantidad)) return "Ingrese la cantidad";
             if (cantidad == 0 && _modo != ModoInventario.Conteo) return "La cantidad debe ser mayor que 0";
             if (cantidad > InventarioRepo.CantidadMaxima) return "La cantidad es demasiado grande (¿se escaneó un código aquí?)";
+            if (_modo == ModoInventario.Traslado && cantidad > p.Stock) return $"En esa bodega solo quedan {Ui.FormatoCantidad(p.Stock, p.EsPeso)}";
             if (!p.EsPeso && cantidad != Math.Floor(cantidad)) return "Se vende por unidad: use un número entero";
             return null;
         }
@@ -280,6 +324,7 @@ namespace Kexi.App
             var doc = new DocumentoInventario
             {
                 Tipo = (_cboTipo.SelectedItem as TipoInventario)?.Codigo,
+                BodegaId = BodegaId,
                 ProveedorId = (_cboProveedor.SelectedItem as Opcion)?.Id,
                 NumeroDocumento = _txtNumero.Text,
                 Observacion = _txtObservacion.Text,
@@ -313,9 +358,13 @@ namespace Kexi.App
             var doc = ArmarDocumento();
             if (doc == null) return;
             if (doc.Lineas.Count == 0) { Ui.Aviso(this, "Agregue al menos un producto."); _txtEscanear.Focus(); return; }
-            var accion = _modo == ModoInventario.Entrada ? "la entrada" : _modo == ModoInventario.Salida ? "la salida" : "el conteo";
+            var accion = _modo == ModoInventario.Entrada ? "la entrada" : _modo == ModoInventario.Salida ? "la salida" : _modo == ModoInventario.Traslado ? "el traslado" : "el conteo";
             if (!Ui.Confirmar(this, $"¿Registrar {accion} de {doc.Lineas.Count} producto(s)?\n\nEl stock se actualiza de inmediato.")) return;
-            if (!Ui.Intentar(this, () => InventarioRepo.Registrar(doc, Sesion.Usuario.Id))) return;
+            if (!Ui.Intentar(this, () =>
+            {
+                if (_modo != ModoInventario.Traslado) InventarioRepo.Registrar(doc, Sesion.Usuario.Id);
+                else BodegaRepo.Trasladar(BodegaId ?? 0, (_cboDestino.SelectedItem as Bodega)?.Id ?? 0, doc.Lineas, doc.Observacion, Sesion.Usuario.Id);
+            })) return;
             _guardado = true;
             DialogResult = DialogResult.OK;
             Close();
@@ -332,8 +381,12 @@ namespace Kexi.App
 
         public Producto Elegido { get; private set; }
 
-        public SelectorProductoForm(string texto)
+        private readonly int? _bodegaId;
+
+        /// <param name="bodegaId">Muestra el stock de esa bodega; null = el de todas.</param>
+        public SelectorProductoForm(string texto, int? bodegaId = null)
         {
+            _bodegaId = bodegaId;
             Ui.EstiloDialogo(this, "Elegir producto (Enter = elegir, Esc = cancelar)", 720, 460);
             _txt.Text = texto;
             foreach (var (titulo, peso) in new[] { ("Código de barras", 110f), ("Nombre", 280f), ("Stock", 80f) })
@@ -356,7 +409,7 @@ namespace Kexi.App
         private void Buscar()
         {
             _timer.Stop();
-            if (!Ui.Intentar(this, () => _items = ProductoRepo.Buscar(_txt.Text, max: 100))) return;
+            if (!Ui.Intentar(this, () => _items = ProductoRepo.Buscar(_txt.Text, max: 100, bodegaId: _bodegaId))) return;
             _grilla.Rows.Clear();
             foreach (var p in _items) _grilla.Rows.Add(p.CodigoBarras, p.Nombre, Ui.FormatoCantidad(p.Stock, p.EsPeso));
         }
@@ -391,6 +444,8 @@ namespace Kexi.App
         private readonly Label _lblProducto = new Label { AutoSize = true, Font = Estilo.Negrita, Margin = new Padding(12, 9, 3, 3) };
         private readonly DataGridView _grilla = Ui.Grilla();
         private const int Maximo = 500;
+        private readonly ComboBox _cboBodega = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 180, Margin = new Padding(12, 6, 3, 3) };
+        private Producto _producto;
 
         public KardexForm(Producto p)
         {
@@ -405,13 +460,19 @@ namespace Kexi.App
             var arriba = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 50, Padding = new Padding(10, 5, 10, 5), WrapContents = false };
             var btnElegir = Ui.Boton("Elegir producto (F4)", 170);
             arriba.Controls.Add(btnElegir);
+            _cboBodega.Items.Add(new Opcion(null, "Todas las bodegas"));
+            Ui.Intentar(this, () => { foreach (var b in BodegaRepo.Listar()) _cboBodega.Items.Add(new Opcion(b.Id, b.Nombre)); });
+            _cboBodega.SelectedIndex = 0;
+            _cboBodega.SelectedIndexChanged += (s, e) => { if (_producto != null) Mostrar(_producto); };
+            bool varias = _cboBodega.Items.Count > 2;
+            if (varias) arriba.Controls.Add(_cboBodega);
             arriba.Controls.Add(_lblProducto);
             btnElegir.Click += (s, e) => Elegir();
 
             foreach (var (titulo, peso, derecha) in new[]
             {
                 ("Fecha", 110f, false), ("Movimiento", 150f, false), ("Documento", 80f, false), ("Entra", 70f, true), ("Sale", 70f, true),
-                ("Saldo", 75f, true), ("Costo neto", 75f, true), ("Usuario", 100f, false), ("Detalle", 170f, false)
+                ("Saldo", 75f, true), ("Costo neto", 75f, true), ("Usuario", 100f, false), ("Detalle", 150f, false), ("Bodega", 130f, false)
             })
             {
                 var c = new DataGridViewTextBoxColumn { HeaderText = titulo, FillWeight = peso, SortMode = DataGridViewColumnSortMode.NotSortable };
@@ -421,6 +482,7 @@ namespace Kexi.App
             _grilla.Columns[3].DefaultCellStyle.ForeColor = Estilo.Ok;
             _grilla.Columns[4].DefaultCellStyle.ForeColor = Estilo.Error;
             _grilla.Columns[5].DefaultCellStyle.Font = Estilo.Negrita;
+            _grilla.Columns[9].Visible = varias;
 
             var btnCerrar = Ui.Boton("Cerrar (Esc)");
             btnCerrar.Click += (s, e) => Close();
@@ -442,7 +504,9 @@ namespace Kexi.App
         private void Mostrar(Producto p)
         {
             List<MovimientoKardex> movs = null;
-            if (!Ui.Intentar(this, () => { movs = InventarioRepo.Kardex(p.Id, Maximo); p = ProductoRepo.Obtener(p.Id) ?? p; })) return;
+            var bodega = (_cboBodega.SelectedItem as Opcion)?.Id;
+            if (!Ui.Intentar(this, () => { movs = InventarioRepo.Kardex(p.Id, Maximo, bodega); p = ProductoRepo.Obtener(p.Id, bodega) ?? p; })) return;
+            _producto = p;
             _lblProducto.Text = $"{p.Nombre}  ·  Stock actual: {Ui.FormatoCantidad(p.Stock, p.EsPeso)}" +
                 (movs.Count == 0 ? "  ·  Sin movimientos todavía" : movs.Count == Maximo ? $"  ·  Últimos {Maximo} movimientos" : "");
             _grilla.Rows.Clear();
@@ -452,7 +516,7 @@ namespace Kexi.App
                     m.Cantidad < 0 ? Ui.FormatoCantidad(-m.Cantidad, p.EsPeso) : "",
                     Ui.FormatoCantidad(m.Saldo, p.EsPeso),
                     m.CostoUnitario.HasValue ? Clp.Formatear(m.CostoUnitario.Value) : "",
-                    m.UsuarioNombre, string.Join(" · ", new[] { m.ProveedorNombre, m.Observacion }.Where(x => !string.IsNullOrEmpty(x))));
+                    m.UsuarioNombre, string.Join(" · ", new[] { m.ProveedorNombre, m.Observacion }.Where(x => !string.IsNullOrEmpty(x))), m.BodegaNombre);
         }
 
         protected override bool ProcessCmdKey(ref Message msg, Keys tecla)

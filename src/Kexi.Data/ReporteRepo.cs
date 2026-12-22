@@ -57,7 +57,7 @@ namespace Kexi.Data
             "d.PRECIO_UNITARIO, d.DESCUENTO, d.COSTO_UNITARIO, d.AFECTO_IVA FROM VENTAS v JOIN VENTA_DETALLE d ON d.VENTA_ID = v.ID ";
 
         private const string SelectProductos =
-            "SELECT p.ID, p.NOMBRE, cp.CODIGO_BARRAS, c.NOMBRE AS CATEGORIA, (p.TIPO_VENTA = 'PESO') AS ES_PESO, p.STOCK, p.COSTO, p.PRECIO_VENTA " +
+            "SELECT p.ID, p.NOMBRE, cp.CODIGO_BARRAS, c.NOMBRE AS CATEGORIA, (p.TIPO_VENTA = 'PESO') AS ES_PESO, " + ProductoRepo.StockTotal + " AS STOCK, p.COSTO, p.PRECIO_VENTA " +
             "FROM PRODUCTOS p LEFT JOIN CATEGORIAS c ON c.ID = p.CATEGORIA_ID " +
             "LEFT JOIN PRODUCTO_CODIGOS cp ON cp.PRODUCTO_ID = p.ID AND cp.ES_PRINCIPAL ";
 
@@ -213,7 +213,7 @@ namespace Kexi.Data
             });
             List<ProductoReporte> productos;
             using (var cn = Db.Abrir())
-                productos = cn.Query<ProductoReporte>(SelectProductos + "WHERE p.STOCK <> 0 ORDER BY p.NOMBRE").ToList();
+                productos = cn.Query<ProductoReporte>(SelectProductos + "WHERE " + ProductoRepo.StockTotal + " <> 0 ORDER BY p.NOMBRE").ToList();
             long costo = 0, venta = 0;
             foreach (var p in productos)
             {
