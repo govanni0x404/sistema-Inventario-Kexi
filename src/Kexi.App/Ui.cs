@@ -162,10 +162,28 @@ namespace Kexi.App
         };
 
         /// <summary>
-        /// Tema oscuro: pinta las casillas de Windows, que por sí solas son siempre blancas.
-        /// Lo que se agregue después a la ventana también queda pintado.
+        /// Da a las casillas de Windows el aspecto de Kexi: bordes redondeados y, en el tema oscuro, sus colores.
+        /// Lo que se agregue después a la ventana también queda vestido.
         /// </summary>
-        public static void Oscurecer(Control c)
+        public static void Vestir(Control c)
+        {
+            if (Estilo.Oscuro) Oscurecer(c);
+            else if (c is ComboBox l)
+            {
+                l.FlatStyle = FlatStyle.Flat;
+                PintorOscuro.Pintar(l);
+            }
+            else if (c is NumericUpDown n)
+                foreach (Control parte in n.Controls)
+                    if (!(parte is TextBoxBase)) parte.Paint += PintorOscuro.Flechas;
+            if (c is GroupBox) c.Paint += Grupo.Pintar;
+            if (c is TextBoxBase || c is ComboBox || c is NumericUpDown || c is DateTimePicker || c is ListBox) BordeSuave.Poner(c);
+            if (c is NumericUpDown || c is DateTimePicker || c is DataGridView) return; // por dentro tienen sus propias piezas
+            foreach (Control hijo in c.Controls) Vestir(hijo);
+            c.ControlAdded += (s, e) => Vestir(e.Control);
+        }
+
+        private static void Oscurecer(Control c)
         {
             switch (c)
             {
@@ -203,8 +221,6 @@ namespace Kexi.App
             if (c is TextBoxBase || c is ComboBox || c is ListBox) { c.BackColor = Estilo.Campo; c.ForeColor = Estilo.Texto; }
             if (c is TextBoxBase || c is ComboBox) PintorOscuro.Pintar(c);
             if (c is ListBox || c is ScrollableControl s0 && s0.AutoScroll) PintorOscuro.Desplazamiento(c);
-            foreach (Control hijo in c.Controls) Oscurecer(hijo);
-            c.ControlAdded += (s, e) => Oscurecer(e.Control);
         }
 
         /// <summary>Imagen guardada en la base de datos; null si no hay o no se puede leer.</summary>
@@ -248,6 +264,15 @@ namespace Kexi.App
             // El título de las columnas de números va a la derecha, sobre sus números
             g.ColumnAdded += (s, e) => e.Column.HeaderCell.Style.Alignment = e.Column.DefaultCellStyle.Alignment;
             DobleBuffer(g);
+            // Las puntas de arriba siguen al recuadro que la rodea
+            g.Paint += (s, e) =>
+            {
+                if (!g.ColumnHeadersVisible || !(g.Parent is Recuadro)) return;
+                int barra = g.Controls.OfType<VScrollBar>().Any(b => b.Visible) ? SystemInformation.VerticalScrollBarWidth : 0;
+                e.Graphics.SetClip(new Rectangle(0, 0, g.Width, g.ColumnHeadersHeight / 2));
+                Formas.TaparPuntas(e.Graphics, new Rectangle(0, 0, g.Width - barra, g.Height), Estilo.Px(7), g.Parent.BackColor);
+                e.Graphics.ResetClip();
+            };
             return g;
         }
 

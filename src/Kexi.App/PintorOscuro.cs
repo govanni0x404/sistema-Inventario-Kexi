@@ -64,7 +64,7 @@ namespace Kexi.App
                     try
                     {
                         var area = _c.ClientRectangle;
-                        using (var b = new Bitmap(area.Width, area.Height))
+                        using (var b = new Bitmap(area.Width, area.Height, PixelFormat.Format32bppRgb)) // sin transparencia: si no, la letra queda tosca
                         using (var destino = Graphics.FromHdc(dc))
                         {
                             using (var g = Graphics.FromImage(b)) Dibujar(g, area);
@@ -159,8 +159,8 @@ namespace Kexi.App
         {
             var c = (Control)s;
             int medio = c.Height / 2;
-            e.Graphics.Clear(c.Enabled ? Estilo.Superficie : Estilo.Fondo);
-            using (var p = new Pen(Estilo.Borde)) { e.Graphics.DrawRectangle(p, 0, 0, c.Width - 1, c.Height - 1); e.Graphics.DrawLine(p, 0, medio, c.Width, medio); }
+            e.Graphics.Clear(c.Enabled ? Estilo.Campo : Estilo.Fondo);
+            using (var p = new Pen(Estilo.Borde)) { e.Graphics.DrawLine(p, 0, 0, 0, c.Height); e.Graphics.DrawLine(p, 0, medio, c.Width, medio); }
             Flecha(e.Graphics, c.Width / 2f, medio / 2f, false, c.Enabled, 3);
             Flecha(e.Graphics, c.Width / 2f, medio + (c.Height - medio) / 2f, true, c.Enabled, 3);
         }

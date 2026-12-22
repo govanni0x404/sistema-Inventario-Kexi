@@ -84,7 +84,7 @@ namespace Kexi.App
             float f = Math.Min(alto / imagen.Height, ancho / imagen.Width);
             int w = Math.Max(1, (int)(imagen.Width * f)), h = Math.Max(1, (int)(imagen.Height * f));
             var donde = new Rectangle((area.Width - w) / 2, arriba + margen + ((int)alto - h) / 2, w, h);
-            if (papel) g.FillRectangle(Brushes.White, Rectangle.Inflate(donde, margen, margen));
+            if (papel) Formas.Llenar(g, Rectangle.Inflate(donde, margen, margen), Estilo.Px(10), Color.White, Color.Empty);
             g.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic;
             g.DrawImage(imagen, donde);
         }

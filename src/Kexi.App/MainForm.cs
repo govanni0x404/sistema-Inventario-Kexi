@@ -83,11 +83,18 @@ namespace Kexi.App
             _lblNegocio.Padding = new Padding(Estilo.Px(18), 0, Estilo.Px(8), 0);
             var cabecera = new Panel { Dock = DockStyle.Top, Height = Estilo.Px(86) };
             cabecera.Controls.Add(_lblNegocio);
-            cabecera.Controls.Add(new Label
+            var marca = new Label
             {
                 Text = "Kexi", Font = Estilo.Titulo, ForeColor = Color.White, Dock = DockStyle.Top, Height = Estilo.Px(52),
-                TextAlign = ContentAlignment.BottomLeft, Padding = new Padding(Estilo.Px(14), 0, 0, 0)
-            });
+                TextAlign = ContentAlignment.BottomLeft, Padding = new Padding(Estilo.Px(57), 0, 0, 0)
+            };
+            marca.Paint += (s, e) =>
+            {
+                var placa = new Rectangle(Estilo.Px(18), Estilo.Px(15), Estilo.Px(34), Estilo.Px(34));
+                Formas.Llenar(e.Graphics, placa, Estilo.Px(9), Estilo.Primario, Color.Empty);
+                TextRenderer.DrawText(e.Graphics, "K", Estilo.Seccion, placa, Color.White, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+            };
+            cabecera.Controls.Add(marca);
 
             bool caja = u.PuedeVender && !_cfg.SoloPreventa, precios = u.PuedeEditarCatalogo && u.Puede(Permisos.Precio);
 
@@ -216,7 +223,7 @@ namespace Kexi.App
         private BotonMenu Grupo(string texto, Icono icono, List<ToolStripItem> items)
         {
             var lista = new ContextMenuStrip { Font = Estilo.Normal, ShowImageMargin = false };
-            if (Estilo.Oscuro) lista.Renderer = new MenuOscuro();
+            lista.Renderer = new MenuKexi();
             if (items.Count > 14) // que una lista larga quepa entera en pantallas chicas
                 foreach (var i in items)
                     if (i is ToolStripMenuItem) i.Padding = new Padding(0, Estilo.Px(3), 0, Estilo.Px(3));
@@ -282,7 +289,7 @@ namespace Kexi.App
 
         private StatusStrip CrearBarraEstado()
         {
-            var barra = new StatusStrip { Font = Estilo.Chica, SizingGrip = false, ShowItemToolTips = true, Renderer = new MenuOscuro(), BackColor = Estilo.Fondo, ForeColor = Estilo.TextoSuave };
+            var barra = new StatusStrip { Font = Estilo.Chica, SizingGrip = false, ShowItemToolTips = true, Renderer = new MenuKexi(), BackColor = Estilo.Fondo, ForeColor = Estilo.TextoSuave };
             var espacio = new ToolStripStatusLabel { Spring = true };
             _lblUsuario.Text = Sesion.Usuario.Nombre;
             _lblUsuario.ToolTipText = "Rol: " + Roles.Nombre(Sesion.Usuario.Rol);

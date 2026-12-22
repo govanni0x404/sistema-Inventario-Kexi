@@ -78,7 +78,7 @@ namespace Kexi.App
         /// <summary>Fila de 4 recuadros del mismo ancho; si hay menos, el resto queda vacío.</summary>
         private static Control Fila(List<Tarjeta> tarjetas)
         {
-            var fila = new TableLayoutPanel { Dock = DockStyle.Top, Height = Estilo.Px(122), ColumnCount = 4, RowCount = 1 };
+            var fila = new TableLayoutPanel { Dock = DockStyle.Top, Height = Estilo.Px(128), ColumnCount = 4, RowCount = 1 };
             fila.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
             for (int i = 0; i < 4; i++) fila.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 25));
             for (int i = 0; i < tarjetas.Count; i++) fila.Controls.Add(tarjetas[i], i, 0);

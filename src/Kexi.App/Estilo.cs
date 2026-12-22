@@ -21,7 +21,7 @@ namespace Kexi.App
     /// <summary>Fondos, textos y avisos: un juego para el tema claro y otro para el oscuro.</summary>
     internal class Neutros
     {
-        public Color Fondo, Superficie, Borde, LineaTabla, Texto, TextoSuave, Apagado, FilaAlterna, Editable, Campo, Ok, Error;
+        public Color Fondo, Superficie, Borde, BordeCampo, LineaTabla, Texto, TextoSuave, Apagado, FilaAlterna, Editable, Campo, Ok, Error;
     }
 
     /// <summary>Colores y fuentes comunes. Segoe UI viene incluida desde Windows 7.</summary>
@@ -65,13 +65,13 @@ namespace Kexi.App
 
         public static readonly Neutros Claros = new Neutros
         {
-            Fondo = Rgb(0xF3F5F8), Superficie = Color.White, Borde = Rgb(0xD5DAE2), LineaTabla = Rgb(0xE6E9EE), Texto = Rgb(0x1F2530), TextoSuave = Rgb(0x5C6470),
+            Fondo = Rgb(0xF3F5F8), Superficie = Color.White, Borde = Rgb(0xDCE1E9), BordeCampo = Rgb(0xB4BDCA), LineaTabla = Rgb(0xE6E9EE), Texto = Rgb(0x1F2530), TextoSuave = Rgb(0x5C6470),
             Apagado = Rgb(0x9AA1AC), FilaAlterna = Rgb(0xF8F9FB), Editable = Rgb(0xFFFCE6), Campo = Color.White, Ok = Rgb(0x1E823C), Error = Rgb(0xBE2828)
         };
 
         public static readonly Neutros Oscuros = new Neutros
         {
-            Fondo = Rgb(0x1A1D23), Superficie = Rgb(0x23272F), Borde = Rgb(0x424955), LineaTabla = Rgb(0x323842), Texto = Rgb(0xE8EAED), TextoSuave = Rgb(0xA8AFBA),
+            Fondo = Rgb(0x1A1D23), Superficie = Rgb(0x23272F), Borde = Rgb(0x3B424E), BordeCampo = Rgb(0x596272), LineaTabla = Rgb(0x323842), Texto = Rgb(0xE8EAED), TextoSuave = Rgb(0xA8AFBA),
             Apagado = Rgb(0x7D8591), FilaAlterna = Rgb(0x272C35), Editable = Rgb(0x3D3A22), Campo = Rgb(0x2E333D), Ok = Rgb(0x5CC27C), Error = Rgb(0xFF8A80)
         };
 
@@ -107,6 +107,8 @@ namespace Kexi.App
         public static Color Fondo => _n.Fondo;
         public static Color Superficie => _n.Superficie;
         public static Color Borde => _n.Borde;
+        /// <summary>Borde de las casillas: más marcado, para que se note dónde escribir.</summary>
+        public static Color BordeCampo => _n.BordeCampo;
         public static Color LineaTabla => _n.LineaTabla;
         public static Color Texto => _n.Texto;
         public static Color TextoSuave => _n.TextoSuave;

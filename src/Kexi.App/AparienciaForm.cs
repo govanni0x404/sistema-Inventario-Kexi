@@ -97,7 +97,11 @@ namespace Kexi.App
                 Caja(i == 4 ? (oscuro ? p.Acento : p.Primario) : oscuro ? p.Primario : p.Medio, 0.4f + i * 0.105f, 0.66f - alto, 0.07f, alto);
             }
             Caja(p.Primario, 0.68f, 0.78f, 0.26f, 0.13f);
-            using (var l = new Pen(n.Borde)) g.DrawRectangle(l, 0, 0, r.Width - 1, r.Height - 1);
+            int radio = Estilo.Px(10);
+            Formas.TaparPuntas(g, r, radio, Estilo.Superficie);
+            g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+            using (var camino = Formas.Redondo(new RectangleF(0, 0, r.Width - 1, r.Height - 1), radio))
+            using (var l = new Pen(n.Borde)) g.DrawPath(l, camino);
         }
     }
 }

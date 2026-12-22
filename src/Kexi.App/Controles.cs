@@ -64,7 +64,18 @@ namespace Kexi.App
                 Text = Text, Font = Estilo.Titulo, ForeColor = Estilo.Acento, UseMnemonic = false, AutoSize = false,
                 Dock = DockStyle.Top, Height = altoTitulo, Padding = new Padding(14, 0, 0, 0), TextAlign = ContentAlignment.MiddleLeft
             });
+            foreach (Control c in Controls) c.BackColor = Estilo.Superficie; // la página es un recuadro sobre el fondo
+            SetStyle(ControlStyles.ResizeRedraw, true);
             return true;
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            base.OnPaint(e);
+            int orilla = Math.Min(Estilo.Px(16), Math.Min(Padding.Left, Padding.Top) - 1);
+            if (_pagina.IsEmpty || orilla < Estilo.Px(6)) return;
+            var r = new Rectangle(Padding.Left, Padding.Top, ClientSize.Width - Padding.Horizontal, ClientSize.Height - Padding.Vertical);
+            Formas.Llenar(e.Graphics, Rectangle.Inflate(r, orilla, orilla), Estilo.Px(14), Estilo.Superficie, Estilo.Borde);
         }
 
         protected override void OnResize(EventArgs e)
@@ -77,16 +88,32 @@ namespace Kexi.App
         {
             if (_pagina.IsEmpty || WindowState == FormWindowState.Minimized) return;
             int lado = Math.Max(0, (ClientSize.Width - _pagina.Width) / 2), alto = Math.Max(0, ClientSize.Height - _pagina.Height);
-            int arriba = Math.Min(alto / 2, Estilo.Px(40));
+            int arriba = Math.Min(alto / 2, Estilo.Px(44));
             Padding = new Padding(lado, arriba, lado, alto - arriba);
         }
 
         protected override void OnLoad(EventArgs e)
         {
-            if (Estilo.Oscuro && TopLevel) Ui.Oscurecer(this); // dentro de otra ventana, ya lo hizo ella
+            EnmarcarTablas(this);
+            if (TopLevel) Ui.Vestir(this); // dentro de otra ventana, ya lo hizo ella
             float f = Estilo.Px(100) / 100f;
             if (f > 1) Escalar(f);
             base.OnLoad(e);
+        }
+
+        /// <summary>Cada tabla queda dentro de un recuadro redondeado, separada de los bordes.</summary>
+        private static void EnmarcarTablas(Control c)
+        {
+            foreach (var hijo in c.Controls.Cast<Control>().ToList())
+            {
+                bool sirve = hijo is DataGridView g && g.Dock == DockStyle.Fill && g.ColumnHeadersVisible && (c is Form || c.GetType() == typeof(Panel));
+                if (!sirve) { if (!(hijo is DataGridView) && !(hijo is Form)) EnmarcarTablas(hijo); continue; }
+                int lugar = c.Controls.GetChildIndex(hijo);
+                var marco = new Recuadro(Estilo.Superficie, Estilo.Borde, c is Form ? new Padding(12, 2, 12, 10) : Padding.Empty) { Dock = DockStyle.Fill, TabIndex = hijo.TabIndex };
+                c.Controls.Add(marco);
+                c.Controls.SetChildIndex(marco, lugar);
+                marco.Controls.Add(hijo);
+            }
         }
 
         private void Escalar(float f)
@@ -129,6 +156,7 @@ namespace Kexi.App
             _icono = altoIcono == 0 ? 0 : Estilo.Px(altoIcono);
             Text = texto;
             FlatStyle = FlatStyle.Flat;
+            SetStyle(ControlStyles.ResizeRedraw, true);
             UseVisualStyleBackColor = false;
             TextImageRelation = TextImageRelation.ImageBeforeText;
             UseMnemonic = false; // un "&" en el nombre se ve tal cual
@@ -157,16 +185,38 @@ namespace Kexi.App
         protected override void OnPaint(PaintEventArgs e)
         {
             var g = e.Graphics;
-            if (Enabled && (Image == null || Image.Width + Estilo.Px(4) + TextRenderer.MeasureText(g, Text, Font).Width > Width)) { base.OnPaint(e); return; }
-            g.Clear(Enabled && _encima ? FlatAppearance.MouseOverBackColor : BackColor);
-            if (!Enabled || FlatAppearance.BorderSize > 0)
-                using (var p = new Pen(Estilo.Borde)) g.DrawRectangle(p, 0, 0, Width - 1, Height - 1);
+            int radio = Estilo.Px(7);
+            g.Clear(Formas.Detras(this));
+            var fondo = Enabled && _encima ? FlatAppearance.MouseOverBackColor : BackColor;
+            bool normal = !Enabled || FlatAppearance.BorderSize > 0;
+            Formas.Llenar(g, ClientRectangle, radio, fondo, !normal ? Color.Empty : Enabled && _encima ? Estilo.Acento : Enabled ? Estilo.BordeCampo : Estilo.Borde);
             if (Enabled && Focused && ShowFocusCues)
-                using (var p = new Pen(_aspecto == Aspecto.Normal ? Estilo.Acento : Color.White)) g.DrawRectangle(p, 2, 2, Width - 5, Height - 5);
+                Formas.Llenar(g, Rectangle.Inflate(ClientRectangle, -3, -3), radio - 2, fondo, _aspecto == Aspecto.Normal ? Estilo.Acento : Color.White);
             const TextFormatFlags f = TextFormatFlags.VerticalCenter | TextFormatFlags.HorizontalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis;
+            if (Image == null && (Text.Contains("\n") || TextRenderer.MeasureText(g, Text, Font).Width > Width - 6)) { VariasLineas(g); return; }
             int icono = Image == null ? 0 : Image.Width + Estilo.Px(4), texto = Math.Min(TextRenderer.MeasureText(g, Text, Font).Width, Width - icono), x = (Width - icono - texto) / 2;
             if (Image != null) g.DrawImage(Image, x, (Height - Image.Height) / 2, Image.Width, Image.Height);
             TextRenderer.DrawText(g, Text, Font, new Rectangle(x + icono, 0, texto, Height), ForeColor, f);
+        }
+
+        /// <summary>Texto con saltos de línea: cada una se corta con "...". Uno largo sin saltos pasa solo a la línea siguiente.</summary>
+        private void VariasLineas(Graphics g)
+        {
+            const TextFormatFlags f = TextFormatFlags.HorizontalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis;
+            int ancho = Width - 8;
+            if (!Text.Contains("\n"))
+            {
+                int alto = Math.Min(Height - 4, TextRenderer.MeasureText(g, Text, Font, new Size(ancho, 1000), f | TextFormatFlags.WordBreak).Height);
+                TextRenderer.DrawText(g, Text, Font, new Rectangle(4, (Height - alto) / 2, ancho, alto), ForeColor, f | TextFormatFlags.WordBreak);
+                return;
+            }
+            var lineas = Text.Split('\n');
+            int y = (Height - lineas.Length * Font.Height) / 2;
+            foreach (var l in lineas)
+            {
+                TextRenderer.DrawText(g, l, Font, new Rectangle(4, y, ancho, Font.Height), ForeColor, f | TextFormatFlags.SingleLine);
+                y += Font.Height;
+            }
         }
 
         // Un mismo botón puede cambiar de texto (Activar / Desactivar)
@@ -231,12 +281,13 @@ namespace Kexi.App
         {
             var p = Estilo.Actual;
             bool resaltado = _encima || Focused;
-            e.Graphics.Clear(Destacado ? resaltado ? p.PrimarioResalte : p.Primario : resaltado ? p.LateralResalte : p.Lateral);
-            if (Focused)
-                using (var b = new SolidBrush(Color.White)) e.Graphics.FillRectangle(b, 0, 0, Estilo.Px(3), Height);
+            e.Graphics.Clear(p.Lateral);
+            if (Destacado || resaltado)
+                Formas.Llenar(e.Graphics, new Rectangle(Estilo.Px(8), Estilo.Px(1), Width - Estilo.Px(16), Height - Estilo.Px(2)), Estilo.Px(8),
+                    Destacado ? resaltado ? p.PrimarioResalte : p.Primario : p.LateralResalte, Focused ? p.LateralSuave : Color.Empty);
             int lado = Estilo.Px(20), x = Estilo.Px(18);
             e.Graphics.DrawImage(Iconos.Obtener(_icono, Color.White, lado), x, (Height - lado) / 2, lado, lado);
-            var resto = new Rectangle(x + lado + Estilo.Px(12), 0, Width - x - lado - Estilo.Px(24), Height);
+            var resto = new Rectangle(x + lado + Estilo.Px(12), 0, Width - x - lado - Estilo.Px(28), Height);
             TextRenderer.DrawText(e.Graphics, Text, Font, resto, Color.White, TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
             TextRenderer.DrawText(e.Graphics, _derecha, Estilo.Chica, resto, Destacado ? Color.White : p.LateralSuave, TextFormatFlags.VerticalCenter | TextFormatFlags.Right);
         }
@@ -277,14 +328,15 @@ namespace Kexi.App
         protected override void OnPaint(PaintEventArgs e)
         {
             var g = e.Graphics;
-            g.Clear(Estilo.Superficie);
-            using (var p = new Pen(_encima ? Estilo.Acento : Estilo.Borde)) g.DrawRectangle(p, 0, 0, Width - 1, Height - 1);
-            int m = Estilo.Px(14), lado = Estilo.Px(20), ancho = Width - m * 2;
-            g.DrawImage(Iconos.Obtener(_icono, Estilo.Acento, lado), Width - m - lado, m, lado, lado);
+            g.Clear(Formas.Detras(this));
+            Formas.Llenar(g, ClientRectangle, Estilo.Px(12), Estilo.Superficie, _encima ? Estilo.Acento : Estilo.Borde);
+            int m = Estilo.Px(16), lado = Estilo.Px(20), ancho = Width - m * 2, placa = Width < Estilo.Px(190) ? 0 : Estilo.Px(32), px = Width - Estilo.Px(12) - placa, py = Estilo.Px(12);
+            Formas.Llenar(g, new Rectangle(px, py, placa, placa), Estilo.Px(9), Estilo.Suave, Color.Empty); // el ícono, sobre una placa de color
+            if (placa > 0) g.DrawImage(Iconos.Obtener(_icono, Estilo.Acento, lado), px + (placa - lado) / 2, py + (placa - lado) / 2, lado, lado);
             const TextFormatFlags f = TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix;
-            TextRenderer.DrawText(g, Text, Estilo.Normal, new Rectangle(m, m, ancho - lado, Estilo.Px(22)), Estilo.TextoSuave, f);
-            TextRenderer.DrawText(g, _valor, _fuenteValor, new Rectangle(m - 2, Estilo.Px(36), ancho, Estilo.Px(38)), _color, f);
-            TextRenderer.DrawText(g, _detalle, Estilo.Chica, new Rectangle(m, Estilo.Px(78), ancho, Height - Estilo.Px(82)), Estilo.TextoSuave, f | TextFormatFlags.WordBreak);
+            TextRenderer.DrawText(g, Text, Estilo.Normal, new Rectangle(m, m, ancho - placa, Estilo.Px(22)), Estilo.TextoSuave, f);
+            TextRenderer.DrawText(g, _valor, _fuenteValor, new Rectangle(m - 2, Estilo.Px(44), ancho + 4, Estilo.Px(38)), _color, f);
+            TextRenderer.DrawText(g, _detalle, Estilo.Chica, new Rectangle(m, Estilo.Px(82), ancho, Height - Estilo.Px(86)), Estilo.TextoSuave, f | TextFormatFlags.WordBreak);
         }
     }
 
@@ -341,9 +393,9 @@ namespace Kexi.App
         protected override void OnPaint(PaintEventArgs e)
         {
             var g = e.Graphics;
-            g.Clear(Estilo.Superficie);
-            using (var p = new Pen(Estilo.Borde)) g.DrawRectangle(p, 0, 0, Width - 1, Height - 1);
-            TextRenderer.DrawText(g, Text, Estilo.Seccion, new Point(Estilo.Px(14), Estilo.Px(14)), Estilo.Texto, TextFormatFlags.NoPrefix);
+            g.Clear(Formas.Detras(this));
+            Formas.Llenar(g, ClientRectangle, Estilo.Px(12), Estilo.Superficie, Estilo.Borde);
+            TextRenderer.DrawText(g, Text, Estilo.Seccion, new Point(Estilo.Px(16), Estilo.Px(16)), Estilo.Texto, TextFormatFlags.NoPrefix);
             const TextFormatFlags centro = TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix;
             if (_aviso != null || Area.Height < Estilo.Px(20))
             {
@@ -361,8 +413,13 @@ namespace Kexi.App
                 int centroX = (int)(a.Left + paso * (i + 0.5f));
                 // Un día con más devoluciones que ventas queda sin barra; su monto se ve igual, en negativo
                 int alto = d.Valor <= 0 ? 0 : Math.Max(2, (int)(a.Height * (d.Valor / (double)max)));
-                using (var b = new SolidBrush(d.Hoy || i == _encima ? Estilo.Acento : Estilo.Barra))
-                    g.FillRectangle(b, centroX - barra / 2, a.Bottom - alto, barra, alto);
+                if (alto > 0)
+                {
+                    int punta = Math.Min(Estilo.Px(6), alto);
+                    g.SetClip(new Rectangle(centroX - barra / 2, a.Bottom - alto, barra, alto)); // redonda solo arriba
+                    Formas.Llenar(g, new Rectangle(centroX - barra / 2, a.Bottom - alto, barra, alto + punta + 1), punta, d.Hoy || i == _encima ? Estilo.Acento : Estilo.Barra, Color.Empty);
+                    g.ResetClip();
+                }
                 var celda = new Rectangle((int)(centroX - paso / 2), a.Bottom - alto - Estilo.Px(24), (int)paso, Estilo.Px(22));
                 TextRenderer.DrawText(g, d.Monto, d.Hoy ? Estilo.Negrita : Estilo.Normal, celda, Estilo.Texto, centro);
                 celda.Y = a.Bottom + Estilo.Px(6);
@@ -378,8 +435,8 @@ namespace Kexi.App
         }
     }
 
-    /// <summary>Listas del menú en el tema oscuro y barra de abajo (Windows las pinta siempre claras).</summary>
-    internal class MenuOscuro : ToolStripRenderer
+    /// <summary>Listas del menú y barra de abajo, con los colores de Kexi.</summary>
+    internal class MenuKexi : ToolStripRenderer
     {
         private static void Llenar(Graphics g, Color c, Rectangle r)
         {
@@ -397,7 +454,7 @@ namespace Kexi.App
 
         protected override void OnRenderMenuItemBackground(ToolStripItemRenderEventArgs e)
         {
-            if (e.Item.Selected) Llenar(e.Graphics, Estilo.Primario, new Rectangle(2, 0, e.Item.Width - 4, e.Item.Height));
+            if (e.Item.Selected) Formas.Llenar(e.Graphics, new Rectangle(4, 0, e.Item.Width - 8, e.Item.Height), Estilo.Px(6), Estilo.Primario, Color.Empty);
         }
 
         protected override void OnRenderItemText(ToolStripItemTextRenderEventArgs e)

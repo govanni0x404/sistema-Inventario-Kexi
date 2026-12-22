@@ -79,12 +79,12 @@ namespace Kexi.App
             var btnQuitar = BotonLateral("Quitar (Supr)", 40);
             var btnSalir = BotonLateral("Salir (Esc)", 40);
             // Dock.Top apila al revés: el último agregado queda arriba
-            var total = new Panel { Dock = DockStyle.Top, Height = 118, BackColor = Estilo.Actual.Lateral, Padding = new Padding(8, 8, 8, 4) };
+            var total = new Recuadro(Estilo.Actual.Lateral, Color.Empty, dentro: 10) { Dock = DockStyle.Top, Height = 118 };
             total.Controls.Add(_lblTotal);
             total.Controls.Add(new Label { Text = "TOTAL", Dock = DockStyle.Top, Height = 24, ForeColor = Estilo.Actual.LateralSuave, TextAlign = ContentAlignment.MiddleRight });
             // Los botones secundarios van de a dos por fila
             var secundarios = new[] { btnCliente, btnDescuento, btnGuardar, _btnPendientes, btnQuitar, btnSalir, _btnLista };
-            var tabla = new TableLayoutPanel { Dock = DockStyle.Top, ColumnCount = 2, RowCount = (secundarios.Length + 1) / 2, Height = (secundarios.Length + 1) / 2 * 46 };
+            var tabla = new TableLayoutPanel { Dock = DockStyle.Top, ColumnCount = 2, RowCount = (secundarios.Length + 1) / 2, Height = (secundarios.Length + 1) / 2 * 46 + 6, Padding = new Padding(0, 6, 0, 0) };
             for (int i = 0; i < 2; i++) tabla.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
             for (int i = 0; i < tabla.RowCount; i++) tabla.RowStyles.Add(new RowStyle(SizeType.Percent, 100f / tabla.RowCount));
             for (int i = 0; i < secundarios.Length; i++)
@@ -570,7 +570,7 @@ namespace Kexi.App
             _grilla.EndEdit();
             if (_listas.Count == 0 || !PuedeDescontar()) return;
             var menu = new ContextMenuStrip { Font = Estilo.Subtitulo, ShowImageMargin = false };
-            if (Estilo.Oscuro) menu.Renderer = new MenuOscuro();
+            menu.Renderer = new MenuKexi();
             foreach (var l in new ListaPrecios[] { null }.Concat(_listas))
             {
                 var i = menu.Items.Add((l?.Nombre ?? "Normal").Replace("&", "&&") + (l == _lista ? "  ✔" : ""));
