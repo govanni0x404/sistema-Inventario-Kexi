@@ -111,7 +111,7 @@ namespace Kexi.App
         internal static void TextoApagado(Graphics g, Rectangle area, TextBoxBase t)
         {
             g.Clear(Estilo.Fondo);
-            if (t.ClientSize.Width == t.Width) // el borde es parte de la casilla: también hay que dibujarlo
+            if (t.ClientSize.Width == t.Width && !(t.Parent is UpDownBase)) // el borde es parte de la casilla: también hay que dibujarlo
             {
                 using (var p = new Pen(Estilo.Borde)) g.DrawRectangle(p, 0, 0, area.Width - 1, area.Height - 1);
                 area.Inflate(-3, -3);
