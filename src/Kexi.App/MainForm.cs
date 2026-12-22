@@ -114,6 +114,7 @@ namespace Kexi.App
                     productos.Add(new ToolStripSeparator());
                 }
                 if (u.Puede(Permisos.Precio)) productos.Add(Item("Importar desde Excel...", Keys.None, () => Abrir(new ImportarForm(_cfg))));
+                productos.Add(Item("Etiquetas de precio", Keys.None, () => Abrir(new EtiquetasForm())));
                 productos.Add(Item("Exportar a Excel...", Keys.None, () => ImportarForm.Exportar(this)));
             }
             opciones.Add(Grupo("Productos", Icono.Producto, productos));
