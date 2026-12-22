@@ -151,8 +151,8 @@ namespace Kexi.Data
                         long dif = h.Monto - CajaRepo.Resumen(cn, null, h.Id).EfectivoEsperado;
                         h.Detalle = $"Contó {Clp.Formatear(h.Monto)}: " + (dif == 0 ? "cuadró" : dif > 0 ? "sobraron " + Clp.Formatear(dif) : "faltaron " + Clp.Formatear(-dif)) + (h.Detalle == null ? "" : " · " + h.Detalle);
                     });
-                Leer("CAJA", "SELECT m.ID, m.FECHA, u.NOMBRE AS QUIEN, e.NOMBRE AS EQUIPO, IIF(m.TIPO = 'INGRESO', 'Ingresó efectivo', 'Retiró efectivo') AS QUE, m.MOTIVO AS DETALLE, m.MONTO " +
-                    "FROM CAJA_MOVIMIENTOS m JOIN SESIONES_CAJA s ON s.ID = m.SESION_CAJA_ID JOIN EQUIPOS e ON e.ID = s.EQUIPO_ID JOIN USUARIOS u ON u.ID = m.USUARIO_ID " +
+                Leer("CAJA", "SELECT m.ID, m.FECHA, u.NOMBRE AS QUIEN, e.NOMBRE AS EQUIPO, IIF(m.TIPO = 'INGRESO', 'Ingresó efectivo', 'Retiró efectivo') AS QUE, " + CajaRepo.TextoMotivo + " AS DETALLE, m.MONTO " +
+                    "FROM CAJA_MOVIMIENTOS m JOIN SESIONES_CAJA s ON s.ID = m.SESION_CAJA_ID JOIN EQUIPOS e ON e.ID = s.EQUIPO_ID JOIN USUARIOS u ON u.ID = m.USUARIO_ID LEFT JOIN MOTIVOS_CAJA k ON k.ID = m.MOTIVO_ID " +
                     Donde("m.FECHA", "m.USUARIO_ID") + "ORDER BY m.FECHA DESC", h => h.Detalle = Clp.Formatear(h.Monto) + " · " + h.Detalle);
             }
             foreach (var h in hechos.OrderByDescending(h => h.Fecha).ThenByDescending(h => h.Id).Take(Maximo))

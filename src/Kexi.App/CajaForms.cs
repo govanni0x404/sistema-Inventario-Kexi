@@ -1,27 +1,27 @@
 using System;
+using System.Collections.Generic;
 using System.Drawing;
+using System.Globalization;
+using System.Linq;
 using System.Windows.Forms;
 using Kexi.Core;
 using Kexi.Data;
 
 namespace Kexi.App
 {
-    /// <summary>Pide un monto en pesos y, si se quiere, un motivo.</summary>
+    /// <summary>Pide un monto en pesos.</summary>
     internal class MontoForm : Ventana
     {
         private readonly TextBox _txtMonto = Ui.TextoPesos();
-        private readonly TextBox _txtMotivo = Ui.Texto(200);
 
         public long Monto { get; private set; }
-        public string Motivo => _txtMotivo.Text;
 
         /// <param name="guardar">Se ejecuta al aceptar; si falla, la ventana sigue abierta para corregir.</param>
-        public MontoForm(string titulo, string etiqueta, bool pideMotivo, string ayuda, Action<MontoForm> guardar)
+        public MontoForm(string titulo, string etiqueta, string ayuda, Action<MontoForm> guardar)
         {
-            Ui.EstiloDialogo(this, titulo, 460, pideMotivo ? 220 : 180);
+            Ui.EstiloDialogo(this, titulo, 460, 180);
             var t = Ui.Tabla(150);
             Ui.Campo(t, etiqueta, _txtMonto);
-            if (pideMotivo) Ui.Campo(t, "Motivo:", _txtMotivo);
             Ui.Completo(t, new Label { Text = ayuda, ForeColor = Estilo.TextoSuave, AutoSize = true });
             var btnOk = Ui.Boton("Aceptar");
             var btnCancelar = Ui.Boton("Cancelar");
@@ -49,13 +49,14 @@ namespace Kexi.App
         private readonly Button _btnIngreso = Ui.Boton("Ingreso de efectivo", 160);
         private readonly Button _btnRetiro = Ui.Boton("Retiro de efectivo", 150);
         private readonly Button _btnCerrar = Ui.Boton("Cerrar caja", 120);
+        private readonly Button _btnHistorial = Ui.Boton("Historial", 110);
         private SesionCaja _sesion;
 
         private static string Equipo => ConfigEquipo.Actual.NombreEquipo;
 
         public CajaForm()
         {
-            Ui.EstiloDialogo(this, "Caja de " + Equipo, 600, 490);
+            Ui.EstiloDialogo(this, "Caja de " + Equipo, 720, 490);
             var t = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(24, 18, 24, 8), ColumnCount = 2, RowCount = 2 };
             t.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 60));
             t.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 40));
@@ -65,12 +66,13 @@ namespace Kexi.App
             t.Controls.Add(_lblNombres, 0, 1);
             t.Controls.Add(_lblMontos, 1, 1);
             Controls.Add(t);
-            Controls.Add(Ui.BarraBotones(_btnAbrir, _btnCerrar, _btnRetiro, _btnIngreso));
+            Controls.Add(Ui.BarraBotones(_btnAbrir, _btnCerrar, _btnRetiro, _btnIngreso, _btnHistorial));
 
             _btnAbrir.Click += (s, e) => { if (Abrir(this) != null) Refrescar(); };
             _btnIngreso.Click += (s, e) => Movimiento(true);
             _btnRetiro.Click += (s, e) => Movimiento(false);
             _btnCerrar.Click += (s, e) => CerrarCaja();
+            _btnHistorial.Click += (s, e) => { using (var f = new CajaHistorialForm()) f.ShowDialog(this); };
             KeyDown += (s, e) => { if (e.KeyCode == Keys.Escape) Close(); };
             Load += (s, e) => Refrescar();
         }
@@ -131,32 +133,44 @@ namespace Kexi.App
         private static SesionCaja Abrir(IWin32Window w)
         {
             SesionCaja s = null;
-            using (var f = new MontoForm("Abrir caja", "Efectivo inicial:", false, "Cuente el efectivo que hay para dar vuelto. Si no hay, escriba 0.",
+            using (var f = new MontoForm("Abrir caja", "Efectivo inicial:", "Cuente el efectivo que hay para dar vuelto. Si no hay, escriba 0.",
                 x => s = CajaRepo.Abrir(Equipo, Sesion.Usuario.Id, x.Monto)))
                 return f.ShowDialog(w) == DialogResult.OK ? s : null;
         }
 
         private void Movimiento(bool ingreso)
         {
-            using (var f = new MontoForm(ingreso ? "Ingreso de efectivo" : "Retiro de efectivo", "Monto:", true,
-                ingreso ? "Ejemplo: sencillo para dar vuelto." : "Ejemplo: depósito en el banco o pago a un proveedor.",
-                x => CajaRepo.Movimiento(_sesion.Id, ingreso, x.Monto, x.Motivo, Sesion.Usuario.Id)))
-                if (f.ShowDialog(this) == DialogResult.OK) Refrescar();
+            int id;
+            using (var f = new MovimientoCajaForm(_sesion.Id, ingreso))
+            {
+                if (f.ShowDialog(this) != DialogResult.OK) return;
+                id = f.MovimientoId;
+            }
+            Refrescar();
+            MovimientoCaja m = null;
+            DatosNegocio n = null;
+            if (Ui.Intentar(this, () => { m = CajaRepo.ObtenerMovimiento(id); n = ConfigNegocio.Datos(); }))
+                using (var f = ComprobanteForm.DeMovimientoCaja(m, n)) f.ShowDialog(this);
         }
 
         private void CerrarCaja()
         {
             using (var f = new CierreCajaForm(_sesion))
-                if (f.ShowDialog(this) == DialogResult.OK) Refrescar();
+                if (f.ShowDialog(this) != DialogResult.OK) return;
+            int id = _sesion.Id;
+            Refrescar();
+            CajaHistorialForm.Mostrar(this, id);
         }
     }
 
-    /// <summary>Cierre: se escribe el efectivo contado y muestra si falta o sobra.</summary>
+    /// <summary>Cierre: se escribe el efectivo contado, o cuántos billetes y monedas hay, y muestra si falta o sobra.</summary>
     internal class CierreCajaForm : Ventana
     {
+        private bool _sumando;
+
         public CierreCajaForm(SesionCaja sesion)
         {
-            Ui.EstiloDialogo(this, "Cerrar caja", 480, 260);
+            Ui.EstiloDialogo(this, "Cerrar caja", 560, 430);
             var t = Ui.Tabla(170);
             long esperado = 0;
             Ui.Intentar(this, () => esperado = CajaRepo.Resumen(sesion.Id).EfectivoEsperado);
@@ -165,8 +179,39 @@ namespace Kexi.App
             var dif = Ui.Campo(t, "Diferencia:", new Label { Font = Estilo.Negrita, TextAlign = ContentAlignment.MiddleRight });
             var obs = Ui.Campo(t, "Observación:", Ui.Texto(300));
 
+            // Opcional: cuántos hay de cada uno, y Kexi suma
+            Ui.Completo(t, new Label { Text = "O anote cuántos billetes y monedas hay de cada uno, y Kexi los suma:", ForeColor = Estilo.TextoSuave, AutoSize = true, Margin = new Padding(3, 10, 3, 4) });
+            var tabla = new TableLayoutPanel { Height = 114, ColumnCount = 6, RowCount = 3 };
+            var cuantos = new Dictionary<int, TextBox>();
+            for (int c = 0; c < 3; c++) { tabla.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 19)); tabla.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 14.3f)); }
+            for (int i = 0; i < 3; i++) tabla.RowStyles.Add(new RowStyle(SizeType.Percent, 33.3f));
+            for (int i = 0; i < CierreCaja.Denominaciones.Length; i++)
+            {
+                int valor = CierreCaja.Denominaciones[i];
+                var txt = new TextBox { MaxLength = 5, Dock = DockStyle.Fill, TextAlign = HorizontalAlignment.Right };
+                txt.TextChanged += (s, e) =>
+                {
+                    if (_sumando) return;
+                    _sumando = true;
+                    bool alguno = cuantos.Values.Any(x => x.Text.Trim().Length > 0);
+                    contado.Text = alguno ? cuantos.Sum(x => (long)x.Key * Cuantos(x.Value)).ToString() : "";
+                    _sumando = false;
+                };
+                cuantos[valor] = txt;
+                tabla.Controls.Add(new Label { Text = Clp.Formatear(valor) + "  x", Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleRight }, i / 3 * 2, i % 3);
+                tabla.Controls.Add(txt, i / 3 * 2 + 1, i % 3);
+            }
+            Ui.Completo(t, tabla);
+            Ui.Completo(t, new Label { AutoSize = true });
+
             contado.TextChanged += (s, e) =>
             {
+                if (!_sumando) // escribió el total a mano: lo contado por billetes ya no corresponde
+                {
+                    _sumando = true;
+                    foreach (var x in cuantos.Values) x.Clear();
+                    _sumando = false;
+                }
                 if (!Ui.LeerPesos(contado.Text, out var c)) { dif.Text = ""; return; }
                 long d = c - esperado;
                 dif.Text = d == 0 ? "Cuadra perfecto" : d > 0 ? "Sobran " + Clp.Formatear(d) : "Faltan " + Clp.Formatear(-d);
@@ -183,10 +228,14 @@ namespace Kexi.App
             Shown += (s, e) => contado.Focus();
             btnCerrar.Click += (s, e) =>
             {
+                var malo = cuantos.Values.FirstOrDefault(x => x.Text.Trim().Length > 0 && !int.TryParse(x.Text.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out _));
+                if (malo != null) { Ui.Aviso(this, "Escriba cuántos hay, solo con números."); malo.Focus(); return; }
                 if (!Ui.LeerPesos(contado.Text, out var c)) { Ui.Aviso(this, "Cuente el efectivo y escriba el monto."); contado.Focus(); return; }
                 if (!Ui.Confirmar(this, $"¿Cerrar la caja con {Clp.Formatear(c)} en efectivo?\n{dif.Text}.\n\nDespués no se puede modificar.")) return;
-                if (Ui.Intentar(this, () => CajaRepo.Cerrar(sesion.Id, c, obs.Text, Sesion.Usuario))) DialogResult = DialogResult.OK;
+                if (Ui.Intentar(this, () => CajaRepo.Cerrar(sesion.Id, c, obs.Text, Sesion.Usuario, cuantos.Select(x => (x.Key, Cuantos(x.Value))).ToList()))) DialogResult = DialogResult.OK;
             };
         }
+
+        private static int Cuantos(TextBox t) => int.TryParse(t.Text.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out var n) ? n : 0;
     }
 }

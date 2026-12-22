@@ -232,11 +232,70 @@ namespace Kexi.Core
             return t;
         }
 
-        private void Firma()
+        public static Ticket DeMovimientoCaja(MovimientoCaja m, DatosNegocio n, int anchoPapelMm)
+        {
+            var t = new Ticket(anchoPapelMm);
+            t.Encabezado(n);
+            t.Centro(m.EsIngreso ? "INGRESO DE EFECTIVO" : "RETIRO DE EFECTIVO", negrita: true);
+            t.Separador();
+            t.Par("Fecha:", m.Fecha.ToString("dd-MM-yyyy HH:mm", CultureInfo.InvariantCulture));
+            t.Par("Caja:", m.EquipoNombre);
+            t.Par("Lo hizo:", m.UsuarioNombre);
+            t.Izquierda("Motivo: " + m.Motivo);
+            t.Separador();
+            t.Par("MONTO", Clp.Formatear(m.Monto), negrita: true, grande: true);
+            t.Firma("Firma");
+            return t;
+        }
+
+        public static Ticket DeCierre(CierreCaja c, DatosNegocio n, int anchoPapelMm)
+        {
+            string Hora(DateTime f) => f.ToString("dd-MM-yyyy HH:mm", CultureInfo.InvariantCulture);
+            var t = new Ticket(anchoPapelMm);
+            var r = c.Resumen;
+            t.Encabezado(n);
+            t.Centro(c.CerradaEn == null ? "CAJA ABIERTA" : "CIERRE DE CAJA", negrita: true);
+            t.Separador();
+            t.Par("Caja:", c.EquipoNombre);
+            t.Par("Cajero:", c.UsuarioNombre);
+            t.Par("Abierta:", Hora(c.AbiertaEn));
+            if (c.CerradaEn.HasValue)
+            {
+                t.Par("Cerrada:", Hora(c.CerradaEn.Value));
+                if (c.CerradaPor != null && c.CerradaPor != c.UsuarioNombre) t.Par("La cerró:", c.CerradaPor);
+            }
+            t.Separador();
+            t.Par($"VENTAS ({r.CantidadVentas})", Clp.Formatear(r.TotalVentas), negrita: true);
+            foreach (var (nombre, monto) in new[] { ("Efectivo", r.Efectivo), ("Tarjeta de débito", r.Debito), ("Tarjeta de crédito", r.Credito), ("Transferencia", r.Transferencia), ("A crédito", r.ACredito) })
+                if (monto != 0) t.Par("  " + nombre, Clp.Formatear(monto));
+            if (r.AbonosOtros != 0) t.Par("Abonos sin efectivo", Clp.Formatear(r.AbonosOtros));
+            if (r.DevueltoOtros != 0) t.Par("Devuelto sin efectivo", Clp.Formatear(-r.DevueltoOtros));
+            t.Separador();
+            t.Par("EFECTIVO", "", negrita: true);
+            t.Par("  Monto inicial", Clp.Formatear(r.MontoInicial));
+            t.Par("  Ventas", Clp.Formatear(r.Efectivo));
+            if (r.AbonosEfectivo != 0) t.Par("  Abonos", Clp.Formatear(r.AbonosEfectivo));
+            if (r.DevueltoEfectivo != 0) t.Par("  Devoluciones", Clp.Formatear(-r.DevueltoEfectivo));
+            foreach (var m in c.Movimientos) { t.Izquierda("  " + m.Motivo); t.Par("", Clp.Formatear(m.EsIngreso ? m.Monto : -m.Monto)); }
+            t.Par("Debe haber", Clp.Formatear(r.EfectivoEsperado), negrita: true);
+            if (c.Contado == null) return t;
+            t.Par("Contado", Clp.Formatear(c.Contado.Value), negrita: true);
+            t.Par("Diferencia", c.TextoDiferencia, negrita: true);
+            if (c.Conteo.Count > 0)
+            {
+                t.Separador();
+                foreach (var (valor, cantidad) in c.Conteo) t.Par($"  {cantidad} x {Clp.Formatear(valor)}", Clp.Formatear((long)valor * cantidad));
+            }
+            if (c.Observacion != null) { t.Separador(); t.Izquierda("Observación: " + c.Observacion); }
+            t.Firma("Firma del cajero");
+            return t;
+        }
+
+        private void Firma(string texto = "Firma del cliente")
         {
             for (int i = 0; i < 3; i++) Lineas.Add(new LineaTicket());
             Centro(new string('_', 24));
-            Centro("Firma del cliente");
+            Centro(texto);
         }
 
         private void Encabezado(DatosNegocio n)

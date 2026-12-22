@@ -1,5 +1,7 @@
 using System;
+using System.Collections.Generic;
 using System.Data;
+using System.Linq;
 using Dapper;
 using Kexi.Core;
 
@@ -69,31 +71,89 @@ namespace Kexi.Data
         }
 
         /// <summary>Ingreso o retiro de efectivo que no es una venta (ej: sencillo, pago a un proveedor, depósito).</summary>
-        public static void Movimiento(int sesionId, bool esIngreso, long monto, string motivo, int usuarioId)
+        /// <param name="motivo">El detalle; obligatorio si no hay <paramref name="motivoId"/> o si es "otro".</param>
+        public static int Movimiento(int sesionId, bool esIngreso, long monto, string motivo, int usuarioId, int? motivoId = null)
         {
             ValidarMonto(monto, permiteCero: false);
             motivo = (motivo ?? "").Trim();
-            if (motivo.Length == 0) throw new ValidacionException("Escriba el motivo.");
+            int id = 0;
+            if (motivo.Length == 0 && motivoId == null) throw new ValidacionException("Escriba el motivo.");
             if (motivo.Length > 200) throw new ValidacionException("El motivo no puede superar 200 caracteres.");
             Db.EnTransaccion((cn, tx) =>
             {
                 AuditoriaRepo.Exigir(cn, tx, usuarioId, Permisos.MovimientoCaja, "Su usuario no tiene permiso para ingresar ni retirar efectivo.");
+                if (motivoId.HasValue)
+                {
+                    var m = cn.QueryFirstOrDefault<MotivoCaja>("SELECT ID, NOMBRE, PIDE_DETALLE FROM MOTIVOS_CAJA WHERE ID = @motivoId AND TIPO = @tipo", new { motivoId, tipo = Tipo(esIngreso) }, tx) ?? throw new ValidacionException("Elija el motivo.");
+                    if (m.PideDetalle && motivo.Length == 0) throw new ValidacionException("Escriba en el detalle de qué se trata.");
+                }
                 BloquearAbierta(cn, tx, sesionId);
                 if (!esIngreso)
                 {
                     var hay = Resumen(cn, tx, sesionId).EfectivoEsperado;
                     if (monto > hay) throw new ValidacionException($"En la caja solo hay {Clp.Formatear(hay)} en efectivo.");
                 }
-                cn.Execute("INSERT INTO CAJA_MOVIMIENTOS (SESION_CAJA_ID, TIPO, MONTO, MOTIVO, USUARIO_ID) VALUES (@sesionId, @tipo, @monto, @motivo, @usuarioId)",
-                    new { sesionId, tipo = esIngreso ? "INGRESO" : "RETIRO", monto, motivo, usuarioId }, tx);
+                id = cn.ExecuteScalar<int>("INSERT INTO CAJA_MOVIMIENTOS (SESION_CAJA_ID, TIPO, MONTO, MOTIVO, USUARIO_ID, MOTIVO_ID) VALUES (@sesionId, @tipo, @monto, @motivo, @usuarioId, @motivoId) RETURNING ID",
+                    new { sesionId, tipo = Tipo(esIngreso), monto, motivo = motivo.Length == 0 ? null : motivo, usuarioId, motivoId }, tx);
             });
+            return id;
         }
 
-        public static void Cerrar(int sesionId, long efectivoContado, string observacion, Usuario quien)
+        private static string Tipo(bool esIngreso) => esIngreso ? "INGRESO" : "RETIRO";
+
+        public static List<MotivoCaja> Motivos(bool esIngreso)
+        {
+            using (var cn = Db.Abrir())
+                return cn.Query<MotivoCaja>("SELECT ID, NOMBRE, PIDE_DETALLE FROM MOTIVOS_CAJA WHERE TIPO = @tipo ORDER BY ORDEN", new { tipo = Tipo(esIngreso) }).ToList();
+        }
+
+        internal const string TextoMotivo = "COALESCE(k.NOMBRE || COALESCE(': ' || m.MOTIVO, ''), m.MOTIVO)";
+        private const string SelectMovimiento = "SELECT m.ID, m.FECHA, (m.TIPO = 'INGRESO') AS ES_INGRESO, m.MONTO, " + TextoMotivo + " AS MOTIVO, u.NOMBRE AS USUARIO_NOMBRE, e.NOMBRE AS EQUIPO_NOMBRE FROM CAJA_MOVIMIENTOS m " +
+            "JOIN SESIONES_CAJA s ON s.ID = m.SESION_CAJA_ID JOIN EQUIPOS e ON e.ID = s.EQUIPO_ID JOIN USUARIOS u ON u.ID = m.USUARIO_ID LEFT JOIN MOTIVOS_CAJA k ON k.ID = m.MOTIVO_ID ";
+
+        public static MovimientoCaja ObtenerMovimiento(int id)
+        {
+            using (var cn = Db.Abrir()) return cn.QueryFirst<MovimientoCaja>(SelectMovimiento + "WHERE m.ID = @id", new { id });
+        }
+
+        // ---------------------------------------------------------------- Historial
+        public const int MaximoHistorial = 300;
+        private const string SelectCierre = "s.ID, e.NOMBRE AS EQUIPO_NOMBRE, u.NOMBRE AS USUARIO_NOMBRE, s.ABIERTA_EN, s.CERRADA_EN, c.NOMBRE AS CERRADA_POR, s.EFECTIVO_DECLARADO AS CONTADO, s.OBSERVACION " +
+            "FROM SESIONES_CAJA s JOIN EQUIPOS e ON e.ID = s.EQUIPO_ID JOIN USUARIOS u ON u.ID = s.USUARIO_ID LEFT JOIN USUARIOS c ON c.ID = s.CERRADA_POR_ID ";
+
+        /// <param name="usuarioId">Solo las que abrió esa persona; null = todas.</param>
+        public static List<CierreCaja> Historial(DateTime desde, int? usuarioId)
+        {
+            using (var cn = Db.Abrir())
+            {
+                var r = cn.Query<CierreCaja>($"SELECT FIRST {MaximoHistorial} " + SelectCierre + "WHERE s.ABIERTA_EN >= @desde " + (usuarioId.HasValue ? "AND s.USUARIO_ID = @usuarioId " : "") + "ORDER BY s.ABIERTA_EN DESC, s.ID DESC",
+                    new { desde = desde.Date, usuarioId }).ToList();
+                foreach (var c in r) c.Resumen = Resumen(cn, null, c.Id);
+                return r;
+            }
+        }
+
+        public static CierreCaja Obtener(int id)
+        {
+            using (var cn = Db.Abrir())
+            {
+                var c = cn.QueryFirst<CierreCaja>("SELECT " + SelectCierre + "WHERE s.ID = @id", new { id });
+                c.Resumen = Resumen(cn, null, id);
+                c.Movimientos = cn.Query<MovimientoCaja>(SelectMovimiento + "WHERE m.SESION_CAJA_ID = @id ORDER BY m.ID", new { id }).ToList();
+                c.Conteo = cn.Query<(int, int)>("SELECT DENOMINACION, CANTIDAD FROM CAJA_CONTEO WHERE SESION_CAJA_ID = @id ORDER BY DENOMINACION DESC", new { id }).ToList();
+                return c;
+            }
+        }
+
+        /// <param name="conteo">Cuántos billetes o monedas de cada valor, si se contó así; debe sumar lo contado.</param>
+        public static void Cerrar(int sesionId, long efectivoContado, string observacion, Usuario quien, List<(int valor, int cantidad)> conteo = null)
         {
             ValidarMonto(efectivoContado, permiteCero: true);
             observacion = string.IsNullOrWhiteSpace(observacion) ? null : observacion.Trim();
             if (observacion?.Length > 300) throw new ValidacionException("La observación no puede superar 300 caracteres.");
+            conteo = conteo?.Where(c => c.cantidad != 0).ToList() ?? new List<(int valor, int cantidad)>();
+            if (conteo.Count > 0 && (conteo.Any(c => c.cantidad < 0 || !CierreCaja.Denominaciones.Contains(c.valor)) || conteo.Sum(c => (long)c.valor * c.cantidad) != efectivoContado))
+                throw new ValidacionException("Los billetes y monedas no suman el efectivo contado.");
             Db.EnTransaccion((cn, tx) =>
             {
                 if (BloquearAbierta(cn, tx, sesionId) != quien.Id && !quien.EsAdmin)
@@ -101,6 +161,7 @@ namespace Kexi.Data
                 cn.Execute("UPDATE SESIONES_CAJA SET CERRADA_EN = CURRENT_TIMESTAMP, EFECTIVO_DECLARADO = @efectivoContado, " +
                            "OBSERVACION = @observacion, CERRADA_POR_ID = @u WHERE ID = @sesionId",
                     new { efectivoContado, observacion, u = quien.Id, sesionId }, tx);
+                foreach (var c in conteo) cn.Execute("INSERT INTO CAJA_CONTEO (SESION_CAJA_ID, DENOMINACION, CANTIDAD) VALUES (@sesionId, @valor, @cantidad)", new { sesionId, c.valor, c.cantidad }, tx);
             });
         }
 
