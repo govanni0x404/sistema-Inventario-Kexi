@@ -10,7 +10,7 @@ using Kexi.Data;
 
 namespace Kexi.App
 {
-    internal enum TipoReporte { VentasPorDia, ProductosMasVendidos, ValorInventario, Auditoria }
+    internal enum TipoReporte { VentasPorDia, ProductosMasVendidos, ValorInventario, Mermas, Auditoria }
 
     /// <summary>Muestra un reporte, permite ordenarlo con un clic en el título y exportarlo a Excel.</summary>
     internal class ReportesForm : Ventana
@@ -41,7 +41,7 @@ namespace Kexi.App
             ShowInTaskbar = false;
             BackColor = Estilo.Fondo;
 
-            _cboTipo.Items.AddRange(new object[] { "Ventas por día", "Productos más vendidos", "Valor del inventario" });
+            _cboTipo.Items.AddRange(new object[] { "Ventas por día", "Productos más vendidos", "Valor del inventario", "Mermas y pérdidas" });
             if (Sesion.Usuario.EsAdmin) _cboTipo.Items.Add("Auditoría");
             _cboPeriodo.Items.AddRange(new object[] { "Hoy", "Ayer", "Últimos 7 días", "Este mes", "Mes pasado", "Este año", "Otras fechas" });
             _panelFechas.Controls.AddRange(new Control[] { Etiqueta("Período:"), _cboPeriodo, Etiqueta("Desde:"), _desde, Etiqueta("Hasta:"), _hasta });
@@ -126,6 +126,7 @@ namespace Kexi.App
                 r = tipo == TipoReporte.VentasPorDia ? ReporteRepo.VentasPorDia(_desde.Value, _hasta.Value)
                     : tipo == TipoReporte.ProductosMasVendidos ? ReporteRepo.ProductosMasVendidos(_desde.Value, _hasta.Value)
                     : tipo == TipoReporte.ValorInventario ? ReporteRepo.ValorInventario()
+                    : tipo == TipoReporte.Mermas ? ReporteRepo.Mermas(_desde.Value, _hasta.Value)
                     : AuditoriaRepo.Reporte(_desde.Value, _hasta.Value, AuditoriaRepo.Grupos[_cboGrupo.SelectedIndex].codigo, (_cboUsuario.SelectedItem as Opcion)?.Id);
             });
             _reporte = r; // si falló, no deja en pantalla números de otras fechas

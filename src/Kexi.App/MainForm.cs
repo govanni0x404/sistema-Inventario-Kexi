@@ -113,11 +113,13 @@ namespace Kexi.App
             if (u.Puede(Permisos.Ajuste)) inventario.Add(Item("Conteo y ajuste", Keys.F9, () => Abrir(new InventarioForm(ModoInventario.Conteo))));
             if (u.PuedeEditarCatalogo)
             {
+                inventario.Add(Item("Toma de inventario", Keys.None, () => Abrir(new TomasForm())));
                 inventario.Add(Item("Traslado entre bodegas", Keys.None, AbrirTraslado));
                 inventario.Add(new ToolStripSeparator());
                 inventario.Add(Item("Historial de un producto", Keys.F7, () => Abrir(new KardexForm(null))));
                 inventario.Add(Item("Productos con stock bajo", Keys.None, () => Abrir(new ProductosForm(soloStockBajo: true))));
             }
+            if (u.EsAdmin && _cfg.Modo == ModoEquipo.Caja) inventario.Add(Item("Poner inventario en 0...", Keys.None, () => Abrir(new InventarioCeroForm(_cfg.CarpetaRespaldos)))); // solo ahí se guarda el respaldo
             if (u.EsAdmin) inventario.Add(Item("Bodegas...", Keys.None, () => Abrir(new BodegasForm(), refrescar: true)));
             if (inventario.Count > 0) opciones.Add(Grupo("Inventario", Icono.Bodega, inventario));
 
@@ -127,7 +129,8 @@ namespace Kexi.App
                 {
                     Item("Ventas por día", Keys.F5, () => Abrir(new ReportesForm(TipoReporte.VentasPorDia))),
                     Item("Productos más vendidos", Keys.None, () => Abrir(new ReportesForm(TipoReporte.ProductosMasVendidos))),
-                    Item("Valor del inventario", Keys.None, () => Abrir(new ReportesForm(TipoReporte.ValorInventario)))
+                    Item("Valor del inventario", Keys.None, () => Abrir(new ReportesForm(TipoReporte.ValorInventario))),
+                    Item("Mermas y pérdidas", Keys.None, () => Abrir(new ReportesForm(TipoReporte.Mermas)))
                 };
                 if (u.EsAdmin)
                 {

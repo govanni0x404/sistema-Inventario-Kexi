@@ -138,11 +138,12 @@ namespace Kexi.Data
             {
                 ExigirActiva(cn, tx, origenId);
                 ExigirActiva(cn, tx, destinoId);
+                // Primero se bloquean (en el mismo orden que las ventas, para no trabarse entre sí) y después se anota la fecha
+                var productos = lineas.OrderBy(x => x.ProductoId).Select(l => (l, p: StockRepo.Bloquear(cn, tx, l.ProductoId))).ToList();
                 traslado = cn.ExecuteScalar<int>("INSERT INTO TRASLADOS (ORIGEN_ID, DESTINO_ID, USUARIO_ID, EQUIPO_ID, OBSERVACION) VALUES (@origenId, @destinoId, @usuarioId, @equipo, @observacion) RETURNING ID",
                     new { origenId, destinoId, usuarioId, equipo = AuditoriaRepo.EquipoId(cn, tx), observacion }, tx);
-                foreach (var l in lineas.OrderBy(x => x.ProductoId)) // mismo orden que las ventas, para no bloquearse entre sí
+                foreach (var (l, p) in productos)
                 {
-                    var p = StockRepo.Bloquear(cn, tx, l.ProductoId);
                     if (p == null) throw new ValidacionException("Uno de los productos ya no existe.");
                     InventarioRepo.ValidarCantidad(l, p, permiteCero: false);
                     var hay = StockRepo.Hay(cn, tx, p.Id, origenId);

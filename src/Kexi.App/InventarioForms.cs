@@ -183,7 +183,7 @@ namespace Kexi.App
                 _cboProveedor.Items.Add(new Opcion(null, "(Sin proveedor)"));
                 foreach (var p in ProveedorRepo.Listar()) _cboProveedor.Items.Add(new Opcion(p.Id, p.Nombre));
                 _cboProveedor.SelectedIndex = 0;
-                if (_cboTipo.Items.Count > 0) _cboTipo.SelectedIndex = 0;
+                if (_cboTipo.Items.Count > 0 && _modo != ModoInventario.Salida) _cboTipo.SelectedIndex = 0; // en una salida se elige a conciencia: va al reporte de mermas
             });
         }
 
@@ -357,6 +357,7 @@ namespace Kexi.App
         {
             var doc = ArmarDocumento();
             if (doc == null) return;
+            if (_modo == ModoInventario.Salida && doc.Tipo == null) { Ui.Aviso(this, "Elija el motivo de la salida."); _cboTipo.Focus(); _cboTipo.DroppedDown = true; return; }
             if (doc.Lineas.Count == 0) { Ui.Aviso(this, "Agregue al menos un producto."); _txtEscanear.Focus(); return; }
             var accion = _modo == ModoInventario.Entrada ? "la entrada" : _modo == ModoInventario.Salida ? "la salida" : _modo == ModoInventario.Traslado ? "el traslado" : "el conteo";
             if (!Ui.Confirmar(this, $"¿Registrar {accion} de {doc.Lineas.Count} producto(s)?\n\nEl stock se actualiza de inmediato.")) return;
@@ -384,7 +385,7 @@ namespace Kexi.App
         private readonly int? _bodegaId;
 
         /// <param name="bodegaId">Muestra el stock de esa bodega; null = el de todas.</param>
-        public SelectorProductoForm(string texto, int? bodegaId = null)
+        public SelectorProductoForm(string texto, int? bodegaId = null, bool verStock = true)
         {
             _bodegaId = bodegaId;
             Ui.EstiloDialogo(this, "Elegir producto (Enter = elegir, Esc = cancelar)", 720, 460);
@@ -392,6 +393,7 @@ namespace Kexi.App
             foreach (var (titulo, peso) in new[] { ("Código de barras", 110f), ("Nombre", 280f), ("Stock", 80f) })
                 _grilla.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = titulo, FillWeight = peso, SortMode = DataGridViewColumnSortMode.NotSortable });
             _grilla.Columns[2].DefaultCellStyle.Alignment = DataGridViewContentAlignment.MiddleRight;
+            _grilla.Columns[2].Visible = verStock;
 
             var arriba = new Panel { Dock = DockStyle.Top, Height = 44, Padding = new Padding(10) };
             arriba.Controls.Add(_txt);

@@ -99,7 +99,7 @@ namespace Kexi.Data
                     hechos.AddRange(filas);
                 }
 
-                if (grupo == null || grupo == "PRODUCTOS" || grupo == "USUARIOS" || grupo == "CONFIGURACION")
+                if (grupo == null || grupo == "PRODUCTOS" || grupo == "STOCK" || grupo == "USUARIOS" || grupo == "CONFIGURACION")
                 {
                     var filtro = Donde("a.FECHA", "a.USUARIO_ID") + (grupo != null ? "AND x.GRUPO = @grupo " : "");
                     const string de = "FROM AUDITORIA a JOIN AUDITORIA_ACCIONES x ON x.CODIGO = a.ACCION ";

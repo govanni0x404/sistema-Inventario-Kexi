@@ -53,6 +53,7 @@ namespace Kexi.App
             ("Elegir archivo", Icono.Carpeta), ("Elegir producto", Icono.Lupa), ("Elegir", Icono.Ok), ("Abrir carpeta", Icono.Carpeta),
             ("Abrir caja", Icono.Caja), ("Ingreso", Icono.Entrada), ("Retiro", Icono.Salida), ("Importar", Icono.Entrada),
             ("Crear plantilla", Icono.Documento), ("Respaldar", Icono.Guardar), ("Restaurar", Icono.Volver), ("Descuento", Icono.Porcentaje),
+            ("Aplicar", Icono.Ok), ("Anular", Icono.Quitar), ("Poner en 0", Icono.Quitar),
             ("Cliente", Icono.Persona), ("Salir", Icono.Salir), ("Probar", Icono.Conectar),
             ("Aceptar", Icono.Ok), ("Confirmar", Icono.Ok), ("Continuar", Icono.Ok), ("Autorizar", Icono.Ok), ("COBRAR", Icono.Ok)
         };

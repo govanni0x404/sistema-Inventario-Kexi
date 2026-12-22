@@ -233,6 +233,41 @@ namespace Kexi.Data
             return r;
         }
 
+        /// <summary>Lo que se perdió, al costo que tenía ese día. Incluye lo que faltó o sobró al contar.</summary>
+        public static Reporte Mermas(DateTime desde, DateTime hasta)
+        {
+            var r = Nuevo("Mermas y pérdidas", desde, hasta);
+            r.Columnas.AddRange(new[]
+            {
+                new ColumnaReporte("Motivo", TipoColumna.Texto, 22), new ColumnaReporte("Producto", TipoColumna.Texto, 38), new ColumnaReporte("Código", TipoColumna.Texto, 15),
+                new ColumnaReporte("Categoría", TipoColumna.Texto, 16), new ColumnaReporte("Cantidad", TipoColumna.Cantidad, 10), new ColumnaReporte("Unidad", TipoColumna.Texto, 7),
+                new ColumnaReporte("Pérdida al costo", TipoColumna.Pesos, 14)
+            });
+            List<(string motivo, int producto, decimal cantidad, long costo)> filas;
+            Dictionary<int, ProductoReporte> productos;
+            using (var cn = Db.Abrir())
+            using (var tx = cn.BeginTransaction(IsolationLevel.Snapshot))
+            {
+                filas = cn.Query<(string, int, decimal, long)>("SELECT CASE WHEN t.SIGNO <> 0 THEN t.NOMBRE WHEN d.CANTIDAD < 0 THEN 'Faltó al contar' ELSE 'Sobró al contar' END, " +
+                    "d.PRODUCTO_ID, -d.CANTIDAD, COALESCE(d.COSTO_UNITARIO, p.COSTO) FROM INVENTARIO_DOCUMENTOS h JOIN TIPOS_INVENTARIO t ON t.CODIGO = h.TIPO " +
+                    "JOIN INVENTARIO_DETALLE d ON d.DOCUMENTO_ID = h.ID JOIN PRODUCTOS p ON p.ID = d.PRODUCTO_ID " +
+                    "WHERE h.FECHA >= @desde AND h.FECHA < @hasta AND (t.ES_PERDIDA OR t.CODIGO IN ('CONTEO', 'TOMA'))", new { desde = desde.Date, hasta = hasta.Date.AddDays(1) }, tx).ToList();
+                productos = cn.Query<ProductoReporte>(SelectProductos, transaction: tx).ToDictionary(p => p.Id);
+            }
+            foreach (var g in filas.GroupBy(f => (f.motivo, f.producto)).Select(g => (g.Key, cantidad: g.Sum(f => f.cantidad), costo: g.Sum(f => Redondear(f.cantidad * f.costo))))
+                .OrderByDescending(g => g.costo).ThenBy(g => productos[g.Key.producto].Nombre))
+            {
+                var p = productos[g.Key.producto];
+                r.Filas.Add(new object[] { g.Key.motivo.Trim(), p.Nombre, p.CodigoBarras, p.Categoria, g.cantidad, p.Unidad, g.costo });
+            }
+            r.Totales = new object[] { "Total", null, null, null, null, null, filas.Sum(f => Redondear(f.cantidad * f.costo)) };
+            r.Notas.Add("Costo neto (sin IVA) que tenía el producto ese día. Lo que sobró al contar se resta.");
+            r.Notas.Add("No incluye las devoluciones a proveedores, las otras salidas ni el inventario puesto en 0.");
+            int n = filas.Where(f => f.costo == 0).Select(f => f.producto).Distinct().Count();
+            if (n > 0) r.Notas.Add($"{n} producto(s) no tienen costo: suman $0.");
+            return r;
+        }
+
         internal static Reporte Nuevo(string titulo, DateTime desde, DateTime hasta)
         {
             if (desde.Date > hasta.Date) throw new ValidacionException("La fecha \"Desde\" debe ser anterior a \"Hasta\".");

@@ -38,7 +38,7 @@ namespace Kexi.Data
 
                 int bodega = doc.BodegaId ?? BodegaRepo.IdDeEsteEquipo(cn, tx);
                 BodegaRepo.ExigirActiva(cn, tx, bodega);
-                var cambios = new List<(LineaInventario linea, decimal cantidad)>();
+                var cambios = new List<(LineaInventario linea, decimal cantidad, long? costo)>();
                 // Siempre en el mismo orden, para que dos equipos no se bloqueen entre sí
                 foreach (var l in doc.Lineas.OrderBy(x => x.ProductoId))
                 {
@@ -55,7 +55,7 @@ namespace Kexi.Data
                     var cantidad = tipo.Signo == 0 ? l.Cantidad - p.Stock : l.Cantidad * tipo.Signo;
                     if (tipo.Signo < 0 && p.Stock + cantidad < 0)
                         throw new ValidacionException($"No hay stock suficiente de \"{p.Nombre}\"{BodegaRepo.Donde(cn, tx, bodega)}: quedan {p.Stock:0.###} y quiere sacar {l.Cantidad:0.###}.");
-                    if (cantidad != 0) cambios.Add((l, cantidad));
+                    if (cantidad != 0) cambios.Add((l, cantidad, tipo.Signo > 0 ? l.CostoUnitario : p.Costo > 0 ? p.Costo : (long?)null)); // lo que sale vale lo que costaba ese día
                 }
                 if (cambios.Count == 0)
                     throw new ValidacionException("Lo contado es igual al stock del sistema: no hay nada que ajustar.");
@@ -65,13 +65,12 @@ namespace Kexi.Data
                     "VALUES (@Tipo, @usuarioId, @ProveedorId, @NumeroDocumento, @Observacion, @equipo, @bodega) RETURNING ID",
                     new { doc.Tipo, usuarioId, doc.ProveedorId, doc.NumeroDocumento, doc.Observacion, equipo = AuditoriaRepo.EquipoId(cn, tx), bodega }, tx);
 
-                foreach (var (l, cantidad) in cambios)
+                foreach (var (l, cantidad, costo) in cambios)
                 {
-                    var costo = tipo.Signo > 0 ? l.CostoUnitario : null;
                     cn.Execute("INSERT INTO INVENTARIO_DETALLE (DOCUMENTO_ID, PRODUCTO_ID, CANTIDAD, COSTO_UNITARIO) VALUES (@doc, @prod, @cantidad, @costo)",
                         new { doc = doc.Id, prod = l.ProductoId, cantidad, costo }, tx);
                     StockRepo.Mover(cn, tx, l.ProductoId, bodega, cantidad);
-                    if (doc.ActualizarCosto && costo > 0)
+                    if (tipo.Signo > 0 && doc.ActualizarCosto && costo > 0)
                         cn.Execute("UPDATE PRODUCTOS SET COSTO = @costo, ACTUALIZADO_EN = CURRENT_TIMESTAMP WHERE ID = @id",
                             new { costo, id = l.ProductoId }, tx);
                 }
