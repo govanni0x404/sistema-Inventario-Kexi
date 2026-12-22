@@ -34,7 +34,7 @@ namespace Kexi.App
             _cboTipo.Items.AddRange(new object[] { "Ventas", "Notas de crédito" });
             _cboTipo.SelectedIndex = 0;
             _txtFolio.KeyPress += (s, e) => { if (!char.IsControl(e.KeyChar) && !char.IsDigit(e.KeyChar)) e.Handled = true; };
-            var arriba = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 46, Padding = new Padding(10, 4, 10, 4), WrapContents = false };
+            var arriba = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, MinimumSize = new Size(0, 46), Padding = new Padding(10, 4, 10, 4) };
             arriba.Controls.AddRange(new Control[]
             {
                 _cboTipo, Etiqueta("Desde:"), _desde, Etiqueta("Hasta:"), _hasta, Etiqueta("o por N°:"), _txtFolio, _lblTotal
@@ -46,6 +46,8 @@ namespace Kexi.App
             })
             {
                 var c = new DataGridViewTextBoxColumn { HeaderText = titulo, FillWeight = peso, SortMode = DataGridViewColumnSortMode.NotSortable };
+                var dato = titulo == "N°" ? "000000" : titulo == "Fecha" ? "00-00-0000 00:00" : titulo == "Total" ? "$9.999.999" : null; // siempre completos
+                if (dato != null) c.MinimumWidth = TextRenderer.MeasureText(dato, Estilo.Normal).Width + Estilo.Px(8);
                 if (derecha) c.DefaultCellStyle.Alignment = DataGridViewContentAlignment.MiddleRight;
                 _grilla.Columns.Add(c);
             }

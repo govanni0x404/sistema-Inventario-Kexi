@@ -264,7 +264,7 @@ namespace Kexi.Data
                 }
             }
             r.Totales = new object[] { "Total" }.Concat(new object[] { r.Filas.Sum(f => (int)f[1]) }).Concat(Enumerable.Range(2, 5).Select(i => (object)r.Filas.Sum(f => (long)f[i]))).ToArray();
-            r.Notas.Add("Una venta pagada de dos formas cuenta en las dos. El efectivo ya está redondeado a $10, por eso puede no ser idéntico a \"Ventas por día\".");
+            r.Notas.Add("Una venta pagada de dos formas cuenta en las dos. El efectivo ya está redondeado a $10, por eso puede no ser idéntico a \"Resumen de ventas\".");
             r.Notas.Add("Lo vendido a crédito no es dinero que entró: entra cuando el cliente abona. No incluye los ingresos ni retiros de la caja.");
             return r;
         }

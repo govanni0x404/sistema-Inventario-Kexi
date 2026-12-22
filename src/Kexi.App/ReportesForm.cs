@@ -158,9 +158,10 @@ namespace Kexi.App
             foreach (var c in r.Columnas)
             {
                 var col = new DataGridViewTextBoxColumn { HeaderText = c.Titulo, FillWeight = c.Ancho + 3, SortMode = DataGridViewColumnSortMode.Programmatic };
-                // Que no se corte ninguna palabra del título, ni un código de barras
-                var largo = c.Titulo == "Código" ? "0000000000000" : c.Titulo.Split(' ').OrderByDescending(p => p.Length).First();
-                col.MinimumWidth = TextRenderer.MeasureText(largo, c.Titulo == "Código" ? Estilo.Normal : Estilo.Negrita).Width + Estilo.Px(8);
+                // Que no se corte ninguna palabra del título, ni códigos, fechas o montos
+                var dato = c.Titulo == "Código" ? "0000000000000" : c.Tipo == TipoColumna.FechaHora ? "00-00-0000 00:00" : c.Tipo == TipoColumna.Fecha ? "mié. 00-00-0000" : c.Tipo == TipoColumna.Pesos ? "$9.999.999" : "";
+                int titulo = c.Titulo.Split(' ').Max(p => TextRenderer.MeasureText(p, Estilo.Negrita).Width);
+                col.MinimumWidth = Math.Max(titulo, TextRenderer.MeasureText(dato, Estilo.Normal).Width) + Estilo.Px(8);
                 if (!EsTexto(c.Tipo)) col.DefaultCellStyle.Alignment = DataGridViewContentAlignment.MiddleRight;
                 _grilla.Columns.Add(col);
             }

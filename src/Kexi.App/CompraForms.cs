@@ -12,7 +12,7 @@ namespace Kexi.App
     internal abstract class ListaComprasForm : Ventana
     {
         protected readonly DataGridView Grilla = Ui.Grilla();
-        protected readonly FlowLayoutPanel Arriba = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 46, Padding = new Padding(10, 4, 10, 4), WrapContents = false };
+        protected readonly FlowLayoutPanel Arriba = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, MinimumSize = new Size(0, 46), Padding = new Padding(10, 4, 10, 4) };
         protected readonly Label Resumen = new Label { AutoSize = true, Font = Estilo.Negrita, Margin = new Padding(8, 9, 3, 3), UseMnemonic = false };
 
         protected void Armar(string titulo, (string titulo, float peso, bool derecha)[] columnas, params Button[] botones)
@@ -29,6 +29,7 @@ namespace Kexi.App
                 if (derecha) c.DefaultCellStyle.Alignment = DataGridViewContentAlignment.MiddleRight;
                 Grilla.Columns.Add(c);
             }
+            Grilla.ColumnHeadersHeight = Estilo.Px(44); // caben títulos de dos líneas
             Arriba.Controls.Add(Resumen);
             Controls.Add(Grilla);
             Controls.Add(Arriba);
@@ -83,7 +84,7 @@ namespace Kexi.App
             foreach (var f in _items)
                 Grilla.Rows.Add(f.ProveedorNombre ?? "(Sin proveedor)", f.Nombre, Ui.FormatoCantidad(f.Stock, f.EsPeso), Ui.FormatoCantidad(f.StockMinimo, f.EsPeso), f.YaPedido > 0 ? Ui.FormatoCantidad(f.YaPedido, f.EsPeso) : "",
                     f.Sugerido > 0 ? Ui.FormatoCantidad(f.Sugerido, f.EsPeso) : "", f.Costo > 0 ? Clp.Formatear(f.Costo) : "");
-            Resumen.Text = _items.Count == 0 ? "No falta nada. Aquí aparecen los productos que llegan a su stock mínimo (se pone en la ficha del producto)."
+            Resumen.Text = _items.Count == 0 ? "No falta nada. Aquí salen los productos que llegan a su stock mínimo (se pone en su ficha)."
                 : $"{_items.Count} producto(s) en su stock mínimo. Elija uno y haga el pedido a su proveedor.";
         }
 
