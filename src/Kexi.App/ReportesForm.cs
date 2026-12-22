@@ -15,14 +15,14 @@ namespace Kexi.App
     /// <summary>Muestra un reporte, permite ordenarlo con un clic en el título y exportarlo a Excel.</summary>
     internal class ReportesForm : Ventana
     {
-        private readonly ComboBox _cboTipo = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 190, Margin = new Padding(3, 5, 12, 3) };
+        private readonly ComboBox _cboTipo = new ComboBox { MaxDropDownItems = 15, DropDownStyle = ComboBoxStyle.DropDownList, Width = 190, Margin = new Padding(3, 5, 12, 3) };
         private readonly ComboBox _cboPeriodo = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 130, Margin = new Padding(3, 5, 8, 3) };
         private readonly DateTimePicker _desde = new DateTimePicker { Format = DateTimePickerFormat.Short, Width = 110, Margin = new Padding(3, 5, 8, 3) };
         private readonly DateTimePicker _hasta = new DateTimePicker { Format = DateTimePickerFormat.Short, Width = 110, Margin = new Padding(3, 5, 8, 3) };
         private readonly FlowLayoutPanel _panelFechas = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = Padding.Empty };
         private readonly ComboBox _cboGrupo = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 170, Margin = new Padding(3, 5, 8, 3) };
         private readonly ComboBox _cboUsuario = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 170, Margin = new Padding(3, 5, 8, 3) };
-        private readonly ComboBox _cboPor = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 150, Margin = new Padding(3, 5, 8, 3) };
+        private readonly ComboBox _cboPor = new ComboBox { MaxDropDownItems = 15, DropDownStyle = ComboBoxStyle.DropDownList, Width = 150, Margin = new Padding(3, 5, 8, 3) };
         private readonly FlowLayoutPanel _panelAuditoria = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = Padding.Empty };
         private readonly DataGridView _grilla = Ui.Grilla();
         private readonly Label _lblNotas = new Label { Dock = DockStyle.Bottom, Height = 76, ForeColor = Estilo.TextoSuave, Padding = new Padding(12, 8, 12, 0) };

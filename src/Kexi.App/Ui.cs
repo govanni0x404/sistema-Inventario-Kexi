@@ -176,6 +176,8 @@ namespace Kexi.App
                     n.BorderStyle = BorderStyle.FixedSingle;
                     n.BackColor = Estilo.Campo;
                     n.ForeColor = Estilo.Texto;
+                    foreach (Control parte in n.Controls)
+                        if (parte is TextBoxBase) PintorOscuro.Pintar(parte); else parte.Paint += PintorOscuro.Flechas;
                     return; // por dentro tiene su propia casilla
                 case ComboBox l:
                     l.FlatStyle = FlatStyle.Flat;
@@ -186,10 +188,21 @@ namespace Kexi.App
                 case GroupBox g:
                     g.ForeColor = Estilo.Texto;
                     break;
+                case CheckBox _:
+                case RadioButton _:
+                    c.Paint += PintorOscuro.OpcionApagada;
+                    break;
+                case DateTimePicker _:
+                    PintorOscuro.Pintar(c);
+                    return;
                 case DataGridView _:
+                    foreach (Control barra in c.Controls)
+                        if (barra is ScrollBar) PintorOscuro.Desplazamiento(barra);
                     return;
             }
             if (c is TextBoxBase || c is ComboBox || c is ListBox) { c.BackColor = Estilo.Campo; c.ForeColor = Estilo.Texto; }
+            if (c is TextBoxBase || c is ComboBox) PintorOscuro.Pintar(c);
+            if (c is ListBox || c is ScrollableControl s0 && s0.AutoScroll) PintorOscuro.Desplazamiento(c);
             foreach (Control hijo in c.Controls) Oscurecer(hijo);
             c.ControlAdded += (s, e) => Oscurecer(e.Control);
         }

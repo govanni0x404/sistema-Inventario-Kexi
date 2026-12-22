@@ -126,7 +126,7 @@ namespace Kexi.App
 
         private void Mostrar(Datos d, DateTime hoy)
         {
-            _stock.Mostrar(d.StockBajo.ToString("N0", Es), d.PorVencer > 0 ? $"{d.PorVencer} por vencer: vea Inventario" : d.StockBajo == 0 ? "Todo en orden" : "Clic para ver cuáles reponer", d.StockBajo + d.PorVencer > 0 ? Estilo.Error : Estilo.Ok);
+            _stock.Mostrar(d.StockBajo.ToString("N0", Es), d.PorVencer > 0 ? $"{d.PorVencer} por vencer: vea Consultas" : d.StockBajo == 0 ? "Todo en orden" : "Clic para ver cuáles reponer", d.StockBajo + d.PorVencer > 0 ? Estilo.Error : Estilo.Ok);
             if (_verCaja)
             {
                 if (d.Caja == null) _caja.Mostrar("Cerrada", "Clic para abrirla", Estilo.TextoSuave);

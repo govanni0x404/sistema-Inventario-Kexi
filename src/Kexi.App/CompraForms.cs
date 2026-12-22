@@ -403,7 +403,7 @@ namespace Kexi.App
                     Ui.FormatoCantidad(v.Quedan, v.EsPeso), Clp.Formatear((long)Math.Round(v.Quedan * v.Costo, MidpointRounding.AwayFromZero)))];
                 if (v.Dias <= 0) f.DefaultCellStyle.ForeColor = Estilo.Error;
             }
-            Resumen.Text = _items.Count == 0 ? "Nada por vencer. Se avisa solo de los productos con \"Tiene vencimiento\" en su ficha." : "Lo vencido se saca en Inventario → Salida o merma, motivo Vencido.";
+            Resumen.Text = _items.Count == 0 ? "Nada por vencer. Se avisa solo de los productos con \"Tiene vencimiento\" en su ficha." : "Lo vencido se saca en Mantenedores → Salida o merma, motivo Vencido.";
         }
 
         protected override void Abrir() { }

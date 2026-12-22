@@ -29,9 +29,9 @@ En la Caja instala un Firebird propio (servicio `FirebirdServerKexi`, puerto 305
 En Windows 7 hace falta .NET Framework 4.8 (si `ndp48-*.exe` está junto al instalador, se instala solo).
 
 ## Importar productos
-Menú Productos → Importar desde Excel (`.xlsx` o `.csv`). Reconoce títulos comunes (Código, Nombre, Precio, Costo, Stock...) y muestra
+Menú Herramientas → Importar desde Excel (`.xlsx` o `.csv`). Reconoce títulos comunes (Código, Nombre, Precio, Costo, Stock...) y muestra
 qué hará con cada fila antes de guardar. Busca por código de barras y, si no trae, por nombre. Una celda vacía no cambia el dato que ya
-existe, y el stock solo se carga en productos nuevos. Productos → Exportar a Excel crea una planilla que se puede editar e importar de vuelta.
+existe, y el stock solo se carga en productos nuevos. Herramientas → Exportar a Excel crea una planilla que se puede editar e importar de vuelta.
 
 ## Versión
 Se cambia en `Directory.Build.props` (`<Version>`) y se muestra abajo a la derecha.

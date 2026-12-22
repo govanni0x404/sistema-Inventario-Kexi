@@ -8,7 +8,7 @@ namespace Kexi.App
     internal enum Icono
     {
         Ninguno, Inicio, Carrito, Caja, Lista, Persona, Producto, Bodega, Grafico, Ajustes, Salir, Guardar, Cerrar, Mas, Editar, Lupa,
-        Quitar, Activar, Imprimir, Documento, Volver, Entrada, Salida, Reloj, Alerta, Carpeta, Porcentaje, Ok, Candado, Conectar
+        Quitar, Activar, Imprimir, Documento, Volver, Entrada, Salida, Reloj, Alerta, Carpeta, Porcentaje, Ok, Candado, Conectar, Herramienta
     }
 
     /// <summary>
@@ -85,6 +85,7 @@ namespace Kexi.App
                 case Icono.Guardar: L(4, 4, 16, 4, 20, 8, 20, 20, 4, 20, 4, 4); L(8, 4, 8, 9, 15, 9, 15, 4); L(8, 20, 8, 14, 16, 14, 16, 20); break;
                 case Icono.Cerrar: L(6, 6, 18, 18); L(18, 6, 6, 18); break;
                 case Icono.Mas: L(12, 5, 12, 19); L(5, 12, 19, 12); break;
+                case Icono.Herramienta: L(4.5f, 19.5f, 12.5f, 11.5f); L(16.5f, 3.6f, 12.6f, 5.5f, 11.6f, 9.4f, 14.6f, 12.4f, 18.5f, 11.4f, 20.4f, 7.5f, 17, 9, 15, 7, 16.5f, 3.6f); break;
                 case Icono.Editar: L(4, 20, 5, 15, 16, 4, 20, 8, 9, 19, 4, 20); break;
                 case Icono.Lupa: C(10.5f, 10.5f, 6); L(15, 15, 20, 20); break;
                 case Icono.Quitar: L(5, 12, 19, 12); break;

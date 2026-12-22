@@ -20,6 +20,12 @@ namespace Kexi.App
             ForeColor = Estilo.Texto;
         }
 
+        protected override void OnHandleCreated(EventArgs e)
+        {
+            base.OnHandleCreated(e);
+            if (Estilo.Oscuro) PintorOscuro.Titulo(this);
+        }
+
         protected override void OnLoad(EventArgs e)
         {
             if (Estilo.Oscuro) Ui.Oscurecer(this);
@@ -80,6 +86,19 @@ namespace Kexi.App
             base.OnEnabledChanged(e);
         }
 
+        /// <summary>Apagado se dibuja aquí: Windows le pone un gris que en el tema oscuro no se lee.</summary>
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            if (Enabled) { base.OnPaint(e); return; }
+            var g = e.Graphics;
+            g.Clear(BackColor);
+            using (var p = new Pen(Estilo.Borde)) g.DrawRectangle(p, 0, 0, Width - 1, Height - 1);
+            const TextFormatFlags f = TextFormatFlags.VerticalCenter | TextFormatFlags.HorizontalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis;
+            int icono = Image == null ? 0 : Image.Width + Estilo.Px(4), texto = Math.Min(TextRenderer.MeasureText(g, Text, Font).Width, Width - icono), x = (Width - icono - texto) / 2;
+            if (Image != null) g.DrawImage(Image, x, (Height - Image.Height) / 2, Image.Width, Image.Height);
+            TextRenderer.DrawText(g, Text, Font, new Rectangle(x + icono, 0, texto, Height), Estilo.Apagado, f);
+        }
+
         // Un mismo botón puede cambiar de texto (Activar / Desactivar)
         protected override void OnTextChanged(EventArgs e)
         {
@@ -108,6 +127,8 @@ namespace Kexi.App
         private readonly Icono _icono;
         private readonly string _derecha;
         private bool _encima;
+        /// <summary>Lo principal: lleva el color del tema.</summary>
+        public bool Destacado { get; set; }
 
         public BotonMenu(string texto, Icono icono, string derecha, Action accion)
         {
@@ -140,14 +161,14 @@ namespace Kexi.App
         {
             var p = Estilo.Actual;
             bool resaltado = _encima || Focused;
-            e.Graphics.Clear(resaltado ? p.LateralResalte : p.Lateral);
+            e.Graphics.Clear(Destacado ? resaltado ? p.PrimarioResalte : p.Primario : resaltado ? p.LateralResalte : p.Lateral);
             if (Focused)
                 using (var b = new SolidBrush(Color.White)) e.Graphics.FillRectangle(b, 0, 0, Estilo.Px(3), Height);
             int lado = Estilo.Px(20), x = Estilo.Px(18);
             e.Graphics.DrawImage(Iconos.Obtener(_icono, Color.White, lado), x, (Height - lado) / 2, lado, lado);
             var resto = new Rectangle(x + lado + Estilo.Px(12), 0, Width - x - lado - Estilo.Px(24), Height);
             TextRenderer.DrawText(e.Graphics, Text, Font, resto, Color.White, TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
-            TextRenderer.DrawText(e.Graphics, _derecha, Estilo.Chica, resto, p.LateralSuave, TextFormatFlags.VerticalCenter | TextFormatFlags.Right);
+            TextRenderer.DrawText(e.Graphics, _derecha, Estilo.Chica, resto, Destacado ? Color.White : p.LateralSuave, TextFormatFlags.VerticalCenter | TextFormatFlags.Right);
         }
     }
 
@@ -287,7 +308,7 @@ namespace Kexi.App
         }
     }
 
-    /// <summary>Listas del menú y barra de abajo en el tema oscuro (Windows las pinta siempre claras).</summary>
+    /// <summary>Listas del menú en el tema oscuro y barra de abajo (Windows las pinta siempre claras).</summary>
     internal class MenuOscuro : ToolStripRenderer
     {
         private static void Llenar(Graphics g, Color c, Rectangle r)
@@ -295,7 +316,7 @@ namespace Kexi.App
             using (var b = new SolidBrush(c)) g.FillRectangle(b, r);
         }
 
-        protected override void OnRenderToolStripBackground(ToolStripRenderEventArgs e) => Llenar(e.Graphics, Estilo.Superficie, e.AffectedBounds);
+        protected override void OnRenderToolStripBackground(ToolStripRenderEventArgs e) => Llenar(e.Graphics, e.ToolStrip is StatusStrip ? Estilo.Fondo : Estilo.Superficie, e.AffectedBounds);
 
         protected override void OnRenderToolStripBorder(ToolStripRenderEventArgs e)
         {

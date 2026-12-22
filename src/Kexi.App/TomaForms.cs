@@ -555,7 +555,7 @@ namespace Kexi.App
                 Contar();
                 return;
             }
-            Ui.Info(this, $"Listo: {cambiados:N0} producto(s) quedaron en 0.\n\nSi se arrepiente, el respaldo está en Configuración > Respaldos.");
+            Ui.Info(this, $"Listo: {cambiados:N0} producto(s) quedaron en 0.\n\nSi se arrepiente, el respaldo está en Herramientas > Respaldos.");
             DialogResult = DialogResult.OK;
         }
     }

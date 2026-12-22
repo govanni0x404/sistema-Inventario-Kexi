@@ -27,6 +27,8 @@ namespace Kexi.App
             var filaLogo = new FlowLayoutPanel { AutoSize = true, WrapContents = false };
             filaLogo.Controls.AddRange(new Control[] { muestra, btnLogo, btnSinLogo });
             Ui.Campo(t, "Logo (inicio y comprobante):", filaLogo);
+            Ui.Completo(t, new Label { AutoSize = true }); // la última fila se estira con el espacio que sobra
+            muestra.Paint += (s, e) => { if (muestra.Image == null) TextRenderer.DrawText(e.Graphics, "Sin logo", Estilo.Chica, muestra.ClientRectangle, Estilo.TextoSuave, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter); };
             byte[] logo = null;
             bool logoCambiado = false;
             void MostrarLogo(byte[] nuevo)
@@ -36,6 +38,8 @@ namespace Kexi.App
                 muestra.Image = Ui.Imagen(nuevo);
                 anterior?.Dispose();
                 btnSinLogo.Enabled = nuevo != null;
+                muestra.BackColor = nuevo == null ? Estilo.Campo : Color.White; // el logo se imprime sobre papel blanco
+                muestra.Invalidate();
             }
             btnSinLogo.Enabled = false;
             btnSinLogo.Click += (s, e) => { MostrarLogo(null); logoCambiado = true; };

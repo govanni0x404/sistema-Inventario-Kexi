@@ -54,9 +54,13 @@ namespace Kexi.App
 
         private static string Equipo => ConfigEquipo.Actual.NombreEquipo;
 
-        public CajaForm()
+        private readonly bool _soloVer;
+
+        /// <param name="soloVer">Consulta: muestra el estado, sin abrir, cerrar ni mover dinero.</param>
+        public CajaForm(bool soloVer = false)
         {
-            Ui.EstiloDialogo(this, "Caja de " + Equipo, 720, 490);
+            _soloVer = soloVer;
+            Ui.EstiloDialogo(this, (soloVer ? "Estado de la caja de " : "Control de la caja de ") + Equipo, 720, 490);
             var t = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(24, 18, 24, 8), ColumnCount = 2, RowCount = 2 };
             t.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 60));
             t.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 40));
@@ -66,7 +70,9 @@ namespace Kexi.App
             t.Controls.Add(_lblNombres, 0, 1);
             t.Controls.Add(_lblMontos, 1, 1);
             Controls.Add(t);
-            Controls.Add(Ui.BarraBotones(_btnAbrir, _btnCerrar, _btnRetiro, _btnIngreso, _btnHistorial));
+            var btnSalir = Ui.Boton("Cerrar (Esc)");
+            btnSalir.Click += (s, e) => Close();
+            Controls.Add(soloVer ? Ui.BarraBotones(btnSalir, _btnHistorial) : Ui.BarraBotones(_btnAbrir, _btnCerrar, _btnRetiro, _btnIngreso, _btnHistorial));
 
             _btnAbrir.Click += (s, e) => { if (Abrir(this) != null) Refrescar(); };
             _btnIngreso.Click += (s, e) => Movimiento(true);
@@ -92,7 +98,7 @@ namespace Kexi.App
             {
                 _lblEstado.Text = "La caja está cerrada.";
                 _lblEstado.ForeColor = Estilo.TextoSuave;
-                _lblNombres.Text = "Ábrala con el efectivo que tiene para dar vuelto.";
+                _lblNombres.Text = _soloVer ? "Se abre en Herramientas > Control de caja (F11), o al empezar a vender." : "Ábrala con el efectivo que tiene para dar vuelto.";
                 _lblMontos.Text = "";
                 return;
             }
