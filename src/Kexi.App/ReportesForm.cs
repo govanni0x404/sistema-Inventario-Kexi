@@ -10,7 +10,7 @@ using Kexi.Data;
 
 namespace Kexi.App
 {
-    internal enum TipoReporte { VentasPorDia, ProductosMasVendidos, ValorInventario, Mermas, Cortesias, Auditoria }
+    internal enum TipoReporte { VentasPorDia, VentasPor, MediosDePago, ProductosMasVendidos, ValorInventario, Creditos, Mermas, Cortesias, Auditoria }
 
     /// <summary>Muestra un reporte, permite ordenarlo con un clic en el título y exportarlo a Excel.</summary>
     internal class ReportesForm : Ventana
@@ -22,6 +22,7 @@ namespace Kexi.App
         private readonly FlowLayoutPanel _panelFechas = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = Padding.Empty };
         private readonly ComboBox _cboGrupo = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 170, Margin = new Padding(3, 5, 8, 3) };
         private readonly ComboBox _cboUsuario = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 170, Margin = new Padding(3, 5, 8, 3) };
+        private readonly ComboBox _cboPor = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 150, Margin = new Padding(3, 5, 8, 3) };
         private readonly FlowLayoutPanel _panelAuditoria = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = Padding.Empty };
         private readonly DataGridView _grilla = Ui.Grilla();
         private readonly Label _lblNotas = new Label { Dock = DockStyle.Bottom, Height = 76, ForeColor = Estilo.TextoSuave, Padding = new Padding(12, 8, 12, 0) };
@@ -37,21 +38,23 @@ namespace Kexi.App
             Font = Estilo.Normal;
             StartPosition = FormStartPosition.CenterParent;
             Size = new Size(1180, 680);
-            MinimumSize = new Size(900, 450);
+            MinimumSize = new Size(1000, 450);
             ShowInTaskbar = false;
             BackColor = Estilo.Fondo;
 
-            _cboTipo.Items.AddRange(new object[] { "Ventas por día", "Productos más vendidos", "Valor del inventario", "Mermas y pérdidas", "Cortesías (regalos)" });
+            _cboTipo.Items.AddRange(new object[] { "Ventas por día", "Ventas por...", "Medios de pago", "Productos más vendidos", "Valor del inventario", "Crédito de clientes", "Mermas y pérdidas", "Cortesías (regalos)" });
             if (Sesion.Usuario.EsAdmin) _cboTipo.Items.Add("Auditoría");
             _cboPeriodo.Items.AddRange(new object[] { "Hoy", "Ayer", "Últimos 7 días", "Este mes", "Mes pasado", "Este año", "Otras fechas" });
             _panelFechas.Controls.AddRange(new Control[] { Etiqueta("Período:"), _cboPeriodo, Etiqueta("Desde:"), _desde, Etiqueta("Hasta:"), _hasta });
+            _cboPor.Items.AddRange(new object[] { "Cajero", "Vendedor", "Hora", "Día de la semana", "Bodega", "Lista de precios", "Cliente", "Categoría", "Proveedor" }); // en el orden de AgruparVentas
+            _cboPor.SelectedIndex = 0;
             _panelAuditoria.Controls.AddRange(new Control[] { Etiqueta("Ver:"), _cboGrupo, Etiqueta("De:"), _cboUsuario });
             _cboGrupo.Items.AddRange(AuditoriaRepo.Grupos.Select(g => (object)g.nombre).ToArray());
             _cboUsuario.Items.Add(new Opcion(null, "Todos"));
             Ui.Intentar(this, () => { foreach (var u in UsuarioRepo.Listar()) _cboUsuario.Items.Add(new Opcion(u.Id, u.Nombre)); });
             _cboGrupo.SelectedIndex = _cboUsuario.SelectedIndex = 0;
             var arriba = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 46, Padding = new Padding(10, 4, 10, 4), WrapContents = false };
-            arriba.Controls.AddRange(new Control[] { _cboTipo, _panelFechas, _panelAuditoria });
+            arriba.Controls.AddRange(new Control[] { _cboTipo, _cboPor, _panelFechas, _panelAuditoria });
 
             _grilla.VirtualMode = true; // rápido aunque haya miles de productos
             var btnCerrar = Ui.Boton("Cerrar (Esc)");
@@ -67,6 +70,7 @@ namespace Kexi.App
             _cboPeriodo.SelectedIndex = tipo == TipoReporte.Auditoria ? 2 : 3;
             PonerFechas();
             _cboTipo.SelectedIndexChanged += (s, e) => Cargar();
+            _cboPor.SelectedIndexChanged += (s, e) => Cargar();
             _cboGrupo.SelectedIndexChanged += (s, e) => Cargar();
             _cboUsuario.SelectedIndexChanged += (s, e) => Cargar();
             _cboPeriodo.SelectedIndexChanged += (s, e) => { if (!_cambiandoFechas) { PonerFechas(); Cargar(); } };
@@ -118,12 +122,16 @@ namespace Kexi.App
         {
             _espera.Stop();
             var tipo = (TipoReporte)_cboTipo.SelectedIndex;
-            _panelFechas.Visible = tipo != TipoReporte.ValorInventario;
+            _panelFechas.Visible = tipo != TipoReporte.ValorInventario && tipo != TipoReporte.Creditos;
+            _cboPor.Visible = tipo == TipoReporte.VentasPor;
             _panelAuditoria.Visible = tipo == TipoReporte.Auditoria;
             Reporte r = null;
             Ui.Intentar(this, () =>
             {
                 r = tipo == TipoReporte.VentasPorDia ? ReporteRepo.VentasPorDia(_desde.Value, _hasta.Value)
+                    : tipo == TipoReporte.VentasPor ? ReporteRepo.VentasPor((AgruparVentas)_cboPor.SelectedIndex, _desde.Value, _hasta.Value)
+                    : tipo == TipoReporte.MediosDePago ? ReporteRepo.MediosDePago(_desde.Value, _hasta.Value)
+                    : tipo == TipoReporte.Creditos ? ReporteRepo.Creditos()
                     : tipo == TipoReporte.ProductosMasVendidos ? ReporteRepo.ProductosMasVendidos(_desde.Value, _hasta.Value)
                     : tipo == TipoReporte.ValorInventario ? ReporteRepo.ValorInventario()
                     : tipo == TipoReporte.Mermas ? ReporteRepo.Mermas(_desde.Value, _hasta.Value)

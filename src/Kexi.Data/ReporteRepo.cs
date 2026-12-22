@@ -79,7 +79,7 @@ namespace Kexi.Data
                 var pagado = Pagado(venta);
                 var movs = venta.OrderBy(l => l.Id).Select(l => new MovimientoVenta
                 {
-                    Fecha = l.Fecha, DocumentoId = l.VentaId, ProductoId = l.ProductoId, AfectoIva = l.AfectoIva,
+                    Fecha = l.Fecha, DocumentoId = l.VentaId, VentaId = l.VentaId, ProductoId = l.ProductoId, AfectoIva = l.AfectoIva,
                     Unidades = l.Cantidad * l.Factor, Total = pagado[l.Id],
                     Costo = Redondear(l.Cantidad * l.Factor * l.CostoUnitario), SinCosto = l.CostoUnitario == 0
                 }).ToList();
@@ -106,7 +106,7 @@ namespace Kexi.Data
                     var (l, pagado) = origen[d.LineaId];
                     return new MovimientoVenta
                     {
-                        Fecha = d.Fecha, EsNota = true, DocumentoId = d.NotaId, ProductoId = l.ProductoId, AfectoIva = l.AfectoIva,
+                        Fecha = d.Fecha, EsNota = true, DocumentoId = d.NotaId, VentaId = l.VentaId, ProductoId = l.ProductoId, AfectoIva = l.AfectoIva,
                         Unidades = -d.Cantidad * l.Factor, Total = -CalculoDevolucion.Monto(pagado, l.Cantidad, d.Previa, d.Cantidad),
                         Costo = d.DevuelveStock ? -Redondear(d.Cantidad * l.Factor * l.CostoUnitario) : 0, SinCosto = l.CostoUnitario == 0
                     };
@@ -154,6 +154,132 @@ namespace Kexi.Data
             r.Totales = Fila("Total", movs);
             r.Notas.Add("Las devoluciones se restan el día en que se hicieron. No incluye el redondeo del efectivo a $10.");
             NotaGanancia(r, movs);
+            return r;
+        }
+
+        private class DatosVenta
+        {
+            public int Id { get; set; }
+            public string Cajero { get; set; }
+            public string Vendedor { get; set; }
+            public string Bodega { get; set; }
+            public string Lista { get; set; }
+            public string Cliente { get; set; }
+        }
+
+        private static readonly string[] DiasSemana = { "Domingo", "Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado" };
+
+        /// <summary>Las mismas cifras de "Ventas por día", juntadas de otra forma. Lo devuelto se resta a quien hizo la venta.</summary>
+        public static Reporte VentasPor(AgruparVentas por, DateTime desde, DateTime hasta)
+        {
+            var (titulo, columna) = por == AgruparVentas.Cajero ? ("Ventas por cajero", "Cajero") : por == AgruparVentas.Vendedor ? ("Ventas por vendedor", "Vendedor") : por == AgruparVentas.Hora ? ("Ventas por hora", "Hora")
+                : por == AgruparVentas.DiaSemana ? ("Ventas por día de la semana", "Día") : por == AgruparVentas.Bodega ? ("Ventas por bodega", "Bodega") : por == AgruparVentas.Lista ? ("Ventas por lista de precios", "Lista de precios")
+                : por == AgruparVentas.Cliente ? ("Ventas por cliente", "Cliente") : por == AgruparVentas.Categoria ? ("Ventas por categoría", "Categoría") : ("Ventas por proveedor", "Proveedor");
+            var r = Nuevo(titulo, desde, hasta);
+            r.Columnas.AddRange(new[]
+            {
+                new ColumnaReporte(columna, TipoColumna.Texto, 30), new ColumnaReporte("Ventas", TipoColumna.Entero, 8), new ColumnaReporte("Vendido", TipoColumna.Pesos, 12), new ColumnaReporte("Devuelto", TipoColumna.Pesos, 12),
+                new ColumnaReporte("Total", TipoColumna.Pesos, 12), new ColumnaReporte("Parte", TipoColumna.Porcentaje, 8), new ColumnaReporte("Promedio por venta", TipoColumna.Pesos, 13),
+                new ColumnaReporte("Sin IVA", TipoColumna.Pesos, 12), new ColumnaReporte("Ganancia", TipoColumna.Pesos, 12)
+            });
+            List<MovimientoVenta> movs;
+            var ventas = new Dictionary<int, DatosVenta>();
+            var productos = new Dictionary<int, string>();
+            using (var cn = Db.Abrir())
+            using (var tx = cn.BeginTransaction(IsolationLevel.Snapshot))
+            {
+                movs = Movimientos(cn, tx, desde, hasta);
+                if (por == AgruparVentas.Categoria || por == AgruparVentas.Proveedor)
+                    productos = cn.Query<(int id, string nombre)>(por == AgruparVentas.Categoria ? "SELECT p.ID, c.NOMBRE FROM PRODUCTOS p LEFT JOIN CATEGORIAS c ON c.ID = p.CATEGORIA_ID"
+                        : "SELECT p.ID, c.NOMBRE FROM PRODUCTOS p LEFT JOIN PROVEEDORES c ON c.ID = p.PROVEEDOR_ID", transaction: tx).ToDictionary(p => p.id, p => p.nombre);
+                else if (por != AgruparVentas.Hora && por != AgruparVentas.DiaSemana)
+                {
+                    const string datos = "SELECT v.ID, u.NOMBRE AS CAJERO, COALESCE(pu.NOMBRE, u.NOMBRE) AS VENDEDOR, b.NOMBRE AS BODEGA, l.NOMBRE AS LISTA, c.NOMBRE || COALESCE(' (' || c.RUT || ')', '') AS CLIENTE FROM VENTAS v " +
+                        "JOIN SESIONES_CAJA s ON s.ID = v.SESION_CAJA_ID JOIN USUARIOS u ON u.ID = s.USUARIO_ID JOIN BODEGAS b ON b.ID = v.BODEGA_ID LEFT JOIN PREVENTAS p ON p.ID = v.PREVENTA_ID LEFT JOIN USUARIOS pu ON pu.ID = p.USUARIO_ID " +
+                        "LEFT JOIN LISTAS_PRECIOS l ON l.ID = v.LISTA_ID LEFT JOIN CLIENTES c ON c.ID = v.CLIENTE_ID ";
+                    var rango = new { desde = desde.Date, hasta = hasta.Date.AddDays(1) };
+                    foreach (var v in cn.Query<DatosVenta>(datos + "WHERE v.FECHA >= @desde AND v.FECHA < @hasta", rango, tx)
+                        .Concat(cn.Query<DatosVenta>(datos + "JOIN (SELECT DISTINCT n.VENTA_ID FROM NOTAS_CREDITO n WHERE n.FECHA >= @desde AND n.FECHA < @hasta) x ON x.VENTA_ID = v.ID", rango, tx))) ventas[v.Id] = v;
+                }
+            }
+            string Grupo(MovimientoVenta m)
+            {
+                switch (por)
+                {
+                    case AgruparVentas.Hora: return $"{m.Fecha:HH}:00 a {m.Fecha:HH}:59";
+                    case AgruparVentas.DiaSemana: return DiasSemana[(int)m.Fecha.DayOfWeek];
+                    case AgruparVentas.Categoria: return productos[m.ProductoId] ?? "(Sin categoría)";
+                    case AgruparVentas.Proveedor: return productos[m.ProductoId] ?? "(Sin proveedor)";
+                    case AgruparVentas.Cajero: return ventas[m.VentaId].Cajero;
+                    case AgruparVentas.Vendedor: return ventas[m.VentaId].Vendedor;
+                    case AgruparVentas.Bodega: return ventas[m.VentaId].Bodega;
+                    case AgruparVentas.Lista: return ventas[m.VentaId].Lista ?? "Precio normal";
+                    default: return ventas[m.VentaId].Cliente ?? "(Sin cliente)";
+                }
+            }
+            long todo = movs.Sum(m => m.Total);
+            object[] Fila(string nombre, ICollection<MovimientoVenta> g)
+            {
+                int n = g.Where(m => !m.EsNota).Select(m => m.DocumentoId).Distinct().Count();
+                long vendido = g.Where(m => !m.EsNota).Sum(m => m.Total), total = g.Sum(m => m.Total);
+                return new object[] { nombre, n, vendido, g.Where(m => m.EsNota).Sum(m => m.Total), total, todo <= 0 ? null : (object)Math.Round((decimal)total / todo, 4), n == 0 ? null : (object)Redondear((decimal)vendido / n), g.Sum(m => m.SinIva), g.Sum(m => m.Ganancia) };
+            }
+            var grupos = movs.GroupBy(Grupo);
+            grupos = por == AgruparVentas.Hora ? grupos.OrderBy(g => g.Key, StringComparer.Ordinal) : por == AgruparVentas.DiaSemana ? grupos.OrderBy(g => (Array.IndexOf(DiasSemana, g.Key) + 6) % 7)
+                : grupos.OrderByDescending(g => g.Sum(m => m.Total)).ThenBy(g => g.Key, StringComparer.CurrentCultureIgnoreCase);
+            foreach (var g in grupos) r.Filas.Add(Fila(g.Key, g.ToList()));
+            r.Totales = Fila("Total", movs);
+            r.Notas.Add(por == AgruparVentas.Hora || por == AgruparVentas.DiaSemana ? "Las devoluciones se restan en el momento en que se hicieron." : por == AgruparVentas.Categoria || por == AgruparVentas.Proveedor
+                ? "Una venta con productos de varios grupos se cuenta en cada uno: por eso las cantidades de ventas pueden sumar más que el total." : "Las devoluciones se restan el día en que se hicieron, a quien corresponde la venta original.");
+            if (por == AgruparVentas.Vendedor) r.Notas.Add("Vendedor: quien armó la preventa; si no hubo, quien cobró.");
+            NotaGanancia(r, movs);
+            return r;
+        }
+
+        /// <summary>Cómo pagaron, y cuánto dinero entró contando los abonos.</summary>
+        public static Reporte MediosDePago(DateTime desde, DateTime hasta)
+        {
+            var r = Nuevo("Medios de pago", desde, hasta);
+            r.Columnas.AddRange(new[]
+            {
+                new ColumnaReporte("Medio de pago", TipoColumna.Texto, 24), new ColumnaReporte("Pagos", TipoColumna.Entero, 8), new ColumnaReporte("Ventas", TipoColumna.Pesos, 13), new ColumnaReporte("Devuelto", TipoColumna.Pesos, 13),
+                new ColumnaReporte("Total de ventas", TipoColumna.Pesos, 14), new ColumnaReporte("Abonos de clientes", TipoColumna.Pesos, 14), new ColumnaReporte("Dinero que entró", TipoColumna.Pesos, 15)
+            });
+            var rango = new { desde = desde.Date, hasta = hasta.Date.AddDays(1) };
+            using (var cn = Db.Abrir())
+            using (var tx = cn.BeginTransaction(IsolationLevel.Snapshot))
+            {
+                var medios = cn.Query<(string codigo, string nombre)>("SELECT CODIGO, NOMBRE FROM MEDIOS_PAGO", transaction: tx).ToList();
+                Dictionary<string, (int n, long monto)> Sumar(string sql) => cn.Query<(string medio, int n, long monto)>(sql, rango, tx).ToDictionary(x => x.medio, x => (x.n, x.monto));
+                var ventas = Sumar("SELECT p.MEDIO_PAGO, CAST(COUNT(*) AS INTEGER), SUM(p.MONTO) FROM VENTAS v JOIN VENTA_PAGOS p ON p.VENTA_ID = v.ID WHERE v.FECHA >= @desde AND v.FECHA < @hasta GROUP BY p.MEDIO_PAGO");
+                var notas = Sumar("SELECT COALESCE(MEDIO_PAGO, 'EFECTIVO'), CAST(COUNT(*) AS INTEGER), COALESCE(SUM(MONTO_DEVUELTO), 0) FROM NOTAS_CREDITO WHERE FECHA >= @desde AND FECHA < @hasta GROUP BY 1");
+                var abonos = Sumar("SELECT MEDIO_PAGO, CAST(COUNT(*) AS INTEGER), SUM(PAGADO) FROM ABONOS WHERE FECHA >= @desde AND FECHA < @hasta AND ANULADO_EN IS NULL GROUP BY MEDIO_PAGO");
+                (int n, long monto) De(Dictionary<string, (int, long)> d, string m) => d.TryGetValue(m, out var x) ? x : (0, 0);
+                foreach (var m in medios.Where(m => ventas.ContainsKey(m.codigo) || notas.ContainsKey(m.codigo) || abonos.ContainsKey(m.codigo)).OrderByDescending(m => De(ventas, m.codigo).monto))
+                {
+                    long v = De(ventas, m.codigo).monto, d = De(notas, m.codigo).monto, a = De(abonos, m.codigo).monto;
+                    r.Filas.Add(new object[] { m.nombre, De(ventas, m.codigo).n, v, -d, v - d, a, m.codigo == MediosPago.ACredito ? 0L : v - d + a });
+                }
+            }
+            r.Totales = new object[] { "Total" }.Concat(new object[] { r.Filas.Sum(f => (int)f[1]) }).Concat(Enumerable.Range(2, 5).Select(i => (object)r.Filas.Sum(f => (long)f[i]))).ToArray();
+            r.Notas.Add("Una venta pagada de dos formas cuenta en las dos. El efectivo ya está redondeado a $10, por eso puede no ser idéntico a \"Ventas por día\".");
+            r.Notas.Add("Lo vendido a crédito no es dinero que entró: entra cuando el cliente abona. No incluye los ingresos ni retiros de la caja.");
+            return r;
+        }
+
+        /// <summary>Quién debe en este momento.</summary>
+        public static Reporte Creditos()
+        {
+            var r = new Reporte { Titulo = "Crédito de clientes", Periodo = "Al " + DateTime.Now.ToString("dd-MM-yyyy HH:mm") };
+            r.Columnas.AddRange(new[]
+            {
+                new ColumnaReporte("Cliente", TipoColumna.Texto, 32), new ColumnaReporte("RUT", TipoColumna.Texto, 13), new ColumnaReporte("Teléfono", TipoColumna.Texto, 14), new ColumnaReporte("Debe", TipoColumna.Pesos, 12),
+                new ColumnaReporte("Atrasado", TipoColumna.Pesos, 12), new ColumnaReporte("Límite", TipoColumna.Pesos, 12), new ColumnaReporte("Puede comprar", TipoColumna.Pesos, 13), new ColumnaReporte("Último abono", TipoColumna.FechaHora, 16)
+            });
+            var clientes = CreditoRepo.Listar(todos: true);
+            foreach (var c in clientes) r.Filas.Add(new object[] { c.Nombre, c.Rut, c.Telefono, c.Deuda, c.Vencido, (object)c.Limite, c.Limite == null ? null : (object)c.Disponible, (object)c.UltimoAbono });
+            r.Totales = new object[] { "Total", null, null, clientes.Sum(c => c.Deuda), clientes.Sum(c => c.Vencido), null, null, null };
+            r.Notas.Add("Clientes con crédito o que deben algo. Atrasado: lo que ya pasó su fecha de pago, después de descontar los abonos.");
             return r;
         }
 

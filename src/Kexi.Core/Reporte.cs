@@ -28,6 +28,9 @@ namespace Kexi.Core
         public List<string> Notas { get; } = new List<string>();
     }
 
+    /// <summary>De qué forma se juntan las ventas en el reporte "Ventas por...".</summary>
+    public enum AgruparVentas { Cajero, Vendedor, Hora, DiaSemana, Bodega, Lista, Cliente, Categoria, Proveedor }
+
     /// <summary>Un producto vendido (positivo) o devuelto (negativo), con todos los descuentos ya aplicados.</summary>
     public class MovimientoVenta
     {
@@ -35,6 +38,8 @@ namespace Kexi.Core
         public bool EsNota { get; set; }
         /// <summary>Venta o nota de crédito a la que pertenece.</summary>
         public int DocumentoId { get; set; }
+        /// <summary>La venta; en una nota de crédito, la venta original.</summary>
+        public int VentaId { get; set; }
         public int ProductoId { get; set; }
         public decimal Unidades { get; set; }
         public bool AfectoIva { get; set; }

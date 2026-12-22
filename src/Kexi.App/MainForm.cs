@@ -145,8 +145,11 @@ namespace Kexi.App
                 var reportes = new List<ToolStripItem>
                 {
                     Item("Ventas por día", Keys.F5, () => Abrir(new ReportesForm(TipoReporte.VentasPorDia))),
+                    Item("Ventas por cajero, vendedor, hora...", Keys.None, () => Abrir(new ReportesForm(TipoReporte.VentasPor))),
+                    Item("Medios de pago", Keys.None, () => Abrir(new ReportesForm(TipoReporte.MediosDePago))),
                     Item("Productos más vendidos", Keys.None, () => Abrir(new ReportesForm(TipoReporte.ProductosMasVendidos))),
                     Item("Valor del inventario", Keys.None, () => Abrir(new ReportesForm(TipoReporte.ValorInventario))),
+                    Item("Crédito de clientes", Keys.None, () => Abrir(new ReportesForm(TipoReporte.Creditos))),
                     Item("Mermas y pérdidas", Keys.None, () => Abrir(new ReportesForm(TipoReporte.Mermas))),
                     Item("Cortesías (regalos)", Keys.None, () => Abrir(new ReportesForm(TipoReporte.Cortesias)))
                 };
