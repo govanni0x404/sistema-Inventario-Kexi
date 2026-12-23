@@ -335,7 +335,8 @@ namespace Kexi.App
             if (placa > 0) g.DrawImage(Iconos.Obtener(_icono, Estilo.Acento, lado), px + (placa - lado) / 2, py + (placa - lado) / 2, lado, lado);
             const TextFormatFlags f = TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix;
             TextRenderer.DrawText(g, Text, Estilo.Normal, new Rectangle(m, m, ancho - placa, Estilo.Px(22)), Estilo.TextoSuave, f);
-            TextRenderer.DrawText(g, _valor, _fuenteValor, new Rectangle(m - 2, Estilo.Px(44), ancho + 4, Estilo.Px(38)), _color, f);
+            bool cabe = TextRenderer.MeasureText(g, _valor, _fuenteValor).Width <= ancho + 4; // un monto nunca se corta: antes se achica
+            TextRenderer.DrawText(g, _valor, cabe ? _fuenteValor : Estilo.Seccion, new Rectangle(m - 2, Estilo.Px(44), ancho + 4, Estilo.Px(38)), _color, f);
             TextRenderer.DrawText(g, _detalle, Estilo.Chica, new Rectangle(m, Estilo.Px(82), ancho, Height - Estilo.Px(86)), Estilo.TextoSuave, f | TextFormatFlags.WordBreak);
         }
     }

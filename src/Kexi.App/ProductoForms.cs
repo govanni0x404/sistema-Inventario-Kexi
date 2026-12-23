@@ -48,16 +48,6 @@ namespace Kexi.App
             _chkStockBajo.Checked = soloStockBajo;
             _chkStockBajo.CheckedChanged += (s, e) => Recargar();
 
-            if (Sesion.Usuario.PuedeEditarCatalogo)
-            {
-                var btnHistorial = Ui.Boton("Historial (F7)", 130);
-                btnHistorial.Height = 30;
-                btnHistorial.Margin = new Padding(12, 0, 3, 0);
-                btnHistorial.Click += (s, e) => VerHistorial();
-                PanelFiltros.Controls.Add(btnHistorial);
-                KeyDown += (s, e) => { if (e.KeyCode == Keys.F7) { VerHistorial(); e.Handled = true; } };
-            }
-
             _cboCategoria.Items.Add(new Opcion(null, "(Todas)"));
             Ui.Intentar(this, () => { foreach (var c in CategoriaRepo.Listar()) _cboCategoria.Items.Add(new Opcion(c.Id, c.Nombre)); });
             _cboCategoria.SelectedIndex = 0;
@@ -77,12 +67,6 @@ namespace Kexi.App
 
         protected override List<Producto> Cargar(string filtro, bool inactivos) =>
             ProductoRepo.Buscar(filtro, inactivos, (_cboCategoria.SelectedItem as Opcion)?.Id, soloStockBajo: _chkStockBajo.Checked, bodegaId: (_cboBodega.SelectedItem as Opcion)?.Id);
-
-        private void VerHistorial()
-        {
-            if (Seleccionado == null) return;
-            using (var f = new KardexForm(Seleccionado)) f.PantallaCompleta().ShowDialog(this);
-        }
 
         protected override bool Nuevo() => AbrirFicha(new Producto());
 

@@ -11,7 +11,7 @@ namespace Kexi.App
     internal enum Consulta
     {
         Ventas, Documentos, MediosDePago, MasVendidos, Cortesias, EstadoCaja, HistorialCajas,
-        PorCobrar, Creditos, Faltantes, PorVencer, HistorialProducto, ValorInventario, Mermas, Auditoria
+        PorCobrar, Creditos, Faltantes, PorVencer, ValorInventario, Mermas, Auditoria
     }
 
     /// <summary>Todas las consultas en una sola vista: a la izquierda qué ver, a la derecha el resultado con sus filtros.</summary>
@@ -82,7 +82,6 @@ namespace Kexi.App
             {
                 yield return (inventario, Consulta.Faltantes, "Stock bajo", Icono.Alerta);
                 yield return (inventario, Consulta.PorVencer, "Productos por vencer", Icono.Reloj);
-                yield return (inventario, Consulta.HistorialProducto, "Historial de producto", Icono.Producto);
             }
             if (reportes)
             {
@@ -102,7 +101,6 @@ namespace Kexi.App
                 case Consulta.PorCobrar: return new CuentasForm();
                 case Consulta.Faltantes: return new FaltantesForm();
                 case Consulta.PorVencer: return new VencimientosForm();
-                case Consulta.HistorialProducto: return new KardexForm(null);
                 default: return new ReportesForm(Tipo(c).Value);
             }
         }

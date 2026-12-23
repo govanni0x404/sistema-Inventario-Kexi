@@ -64,11 +64,20 @@ namespace Kexi.App
                     try
                     {
                         var area = _c.ClientRectangle;
-                        using (var b = new Bitmap(area.Width, area.Height, PixelFormat.Format32bppRgb)) // sin transparencia: si no, la letra queda tosca
                         using (var destino = Graphics.FromHdc(dc))
                         {
-                            using (var g = Graphics.FromImage(b)) Dibujar(g, area);
-                            if (_c is DateTimePicker) Invertir(destino, b); else destino.DrawImageUnscaled(b, 0, 0);
+                            if (_c is DateTimePicker)
+                                using (var b = new Bitmap(area.Width, area.Height, PixelFormat.Format32bppRgb))
+                                {
+                                    using (var g = Graphics.FromImage(b)) Dibujar(g, area);
+                                    Invertir(destino, b);
+                                }
+                            else // sobre una imagen, Windows deja la letra gruesa y dentada: se usa el mismo búfer que las demás ventanas
+                                using (var b = BufferedGraphicsManager.Current.Allocate(dc, area))
+                                {
+                                    Dibujar(b.Graphics, area);
+                                    b.Render();
+                                }
                             if (!(_c is TextBoxBase)) Borde(destino, area, _c);
                         }
                     }

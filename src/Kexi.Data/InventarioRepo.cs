@@ -83,14 +83,15 @@ namespace Kexi.Data
         }
 
         /// <summary>Últimos movimientos de un producto, del más nuevo al más antiguo, con el saldo después de cada uno.</summary>
-        public static List<MovimientoKardex> Kardex(int productoId, int max = 500, int? bodegaId = null)
+        /// <param name="entradas">true = solo lo que entró; false = solo lo que salió; null = todo.</param>
+        public static List<MovimientoKardex> Kardex(int productoId, int max = 500, int? bodegaId = null, bool? entradas = null)
         {
             using (var cn = Db.Abrir())
                 return cn.Query<MovimientoKardex>(
                     $"SELECT FIRST {Math.Max(1, max)} k.*, u.NOMBRE AS USUARIO_NOMBRE, pr.NOMBRE AS PROVEEDOR_NOMBRE, b.NOMBRE AS BODEGA_NOMBRE FROM (" +
                     "SELECT FECHA, ORIGEN, DETALLE_ID, MOVIMIENTO, CANTIDAD, COSTO_UNITARIO, DOCUMENTO, PROVEEDOR_ID, USUARIO_ID, OBSERVACION, BODEGA_ID, " +
                     "SUM(CANTIDAD) OVER (ORDER BY FECHA, ORIGEN, DETALLE_ID) AS SALDO FROM V_KARDEX WHERE PRODUCTO_ID = @productoId" + (bodegaId.HasValue ? " AND BODEGA_ID = @bodegaId" : "") + ") k JOIN BODEGAS b ON b.ID = k.BODEGA_ID " +
-                    "LEFT JOIN USUARIOS u ON u.ID = k.USUARIO_ID LEFT JOIN PROVEEDORES pr ON pr.ID = k.PROVEEDOR_ID " +
+                    "LEFT JOIN USUARIOS u ON u.ID = k.USUARIO_ID LEFT JOIN PROVEEDORES pr ON pr.ID = k.PROVEEDOR_ID " + (entradas == null ? "" : entradas.Value ? "WHERE k.CANTIDAD > 0 " : "WHERE k.CANTIDAD < 0 ") +
                     "ORDER BY k.FECHA DESC, k.ORIGEN DESC, k.DETALLE_ID DESC", new { productoId, bodegaId }).ToList();
         }
 

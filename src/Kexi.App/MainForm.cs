@@ -143,8 +143,9 @@ namespace Kexi.App
                 opciones.Add(Grupo("Bodega", Icono.Bodega, bodega));
             }
 
-            // 4. Inventario: contar y corregir
+            // 4. Inventario: qué pasó con cada producto, contar y corregir
             var inventario = new List<ToolStripItem>();
+            if (u.PuedeEditarCatalogo) inventario.Add(Item("Movimientos", Keys.F7, () => Abrir(new MovimientosForm())));
             if (u.Puede(Permisos.Ajuste)) inventario.Add(Item("Conteo y ajuste", Keys.F9, () => Abrir(new InventarioForm(ModoInventario.Conteo))));
             if (u.PuedeEditarCatalogo) inventario.Add(Item("Toma de inventario", Keys.None, () => Abrir(new TomasForm())));
             if (u.EsAdmin && _cfg.Modo == ModoEquipo.Caja) inventario.Add(Item("Poner inventario en 0...", Keys.None, () => Abrir(new InventarioCeroForm(_cfg.CarpetaRespaldos)))); // solo ahí se guarda el respaldo
@@ -152,7 +153,7 @@ namespace Kexi.App
 
             // 5. Consultas: todo lo que es solo para mirar, en una sola vista
             if (ConsultasForm.HayAlguna) opciones.Add(Opcion("Consultas", Icono.Grafico, Keys.None, () => Abrir(new ConsultasForm())));
-            foreach (var (tecla, cual) in new[] { (Keys.F4, Consulta.Documentos), (Keys.F5, Consulta.Ventas), (Keys.F7, Consulta.HistorialProducto) })
+            foreach (var (tecla, cual) in new[] { (Keys.F4, Consulta.Documentos), (Keys.F5, Consulta.Ventas) })
                 if (ConsultasForm.Disponibles().Any(x => x.cual == cual)) _atajos[tecla] = () => Abrir(new ConsultasForm(cual));
 
             // 6. Herramientas: solo control
