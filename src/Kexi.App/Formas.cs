@@ -96,32 +96,39 @@ namespace Kexi.App
 
     /// <summary>
     /// Borde redondeado para las casillas de Windows (texto, listas, números y fechas), que no lo ofrecen.
-    /// Windows dibuja la casilla como siempre y encima se cambia solo el borde.
+    /// Windows no llega a dibujar el suyo: si se pintaran los dos, la casilla parpadearía con cada cambio.
     /// </summary>
     internal class BordeSuave : NativeWindow
     {
-        private const int WM_PAINT = 0x0F, WM_NCPAINT = 0x85, WM_NCDESTROY = 0x82, EM_SETMARGINS = 0xD3;
+        private const int WM_PAINT = 0x0F, WM_ERASEBKGND = 0x14, WM_NCPAINT = 0x85, WM_NCDESTROY = 0x82, EM_SETMARGINS = 0xD3;
         private static readonly bool EsWindows = Type.GetType("Mono.Runtime") == null;
         private readonly Control _c;
-        private bool _adentro;
 
         private BordeSuave(Control c)
         {
             _c = c;
             c.HandleCreated += (s, e) => Tomar();
-            c.Enter += (s, e) => { _adentro = true; Repintar(); };
-            c.Leave += (s, e) => { _adentro = false; Repintar(); };
+            c.Enter += (s, e) => Marcar(c, true);
+            c.Leave += (s, e) => Marcar(c, false);
             c.EnabledChanged += (s, e) => Repintar();
-            c.SizeChanged += (s, e) => Repintar();
             if (c.IsHandleCreated) Tomar();
         }
 
         public static void Poner(Control c)
         {
             if (!EsWindows) return;
+            if (c is ComboBox) // su borde es parte del dibujo de PintorOscuro
+            {
+                c.Enter += (s, e) => c.Invalidate();
+                c.Leave += (s, e) => c.Invalidate();
+                return;
+            }
             new BordeSuave(c);
             if (c is NumericUpDown n) AcomodarNumero(n);
         }
+
+        private bool _adentro;
+        private void Marcar(Control c, bool adentro) { _adentro = adentro; Repintar(); }
 
         /// <summary>Windows deja las flechas encima del borde derecho y el número pegado al izquierdo.</summary>
         private static void AcomodarNumero(NumericUpDown n)
@@ -140,54 +147,82 @@ namespace Kexi.App
         private static void Margenes(IntPtr casilla, int medida) =>
             SendMessage(casilla, EM_SETMARGINS, (IntPtr)3, (IntPtr)(Estilo.Px(medida) << 16 | Estilo.Px(medida)));
 
+        /// <summary>El borde va en la orilla que Windows reserva alrededor de la casilla. Los números no la tienen: ahí se dibuja por dentro.</summary>
+        private bool ConOrilla => !(_c is NumericUpDown);
+        private bool ConBarra => _c is ListBox || _c is TextBoxBase t && t.Multiline;
+
         private void Tomar()
         {
             AssignHandle(_c.Handle);
-            // Que la letra no quede pegada al borde
-            if (_c is TextBox t && !t.Multiline) Margenes(Handle, 5);
+            if (!(_c is TextBox t) || t.Multiline) return;
+            SetWindowTheme(Handle, "", ""); // sin la animación de Windows al pasar el mouse
+            Margenes(Handle, 5); // que la letra no quede pegada al borde
         }
 
         private void Repintar()
         {
-            if (_c.IsHandleCreated) RedrawWindow(_c.Handle, IntPtr.Zero, IntPtr.Zero, 0x0401); // también el marco
+            if (!_c.IsHandleCreated) return;
+            if (ConOrilla) Orilla(); else _c.Invalidate();
         }
 
         protected override void WndProc(ref Message m)
         {
+            if (m.Msg == WM_NCPAINT && ConOrilla)
+            {
+                if (ConBarra) base.WndProc(ref m); // la barra de desplazamiento también va en la orilla
+                Orilla();
+                m.Result = IntPtr.Zero;
+                return;
+            }
+            if (!ConOrilla && m.Msg == WM_ERASEBKGND) { m.Result = (IntPtr)1; return; }
+            if (!ConOrilla && m.Msg == WM_PAINT)
+            {
+                PintorOscuro.EnBufer(_c, g => { g.Clear(Relleno(_c)); Trazar(g, _c, _adentro); });
+                return;
+            }
             base.WndProc(ref m);
             if (m.Msg == WM_NCDESTROY) ReleaseHandle();
-            else if (m.Msg == WM_PAINT || m.Msg == WM_NCPAINT) Dibujar();
         }
 
-        private void Dibujar()
+        private void Orilla()
         {
             if (_c.Width < 8 || _c.Height < 8) return;
             var dc = GetWindowDC(Handle);
             if (dc == IntPtr.Zero) return;
             try
             {
-                using (var g = Graphics.FromHdc(dc))
+                int x = (_c.Width - _c.ClientSize.Width) / 2, y = (_c.Height - _c.ClientSize.Height) / 2;
+                if (ConBarra) x = y = 2;
+                if (x == 0) return; // sin orilla (las fechas, según el Windows): el borde ya va en su dibujo
+                ExcludeClipRect(dc, x, y, _c.Width - x, _c.Height - y); // lo de adentro lo pinta Windows
+                using (var b = BufferedGraphicsManager.Current.Allocate(dc, new Rectangle(0, 0, _c.Width, _c.Height)))
                 {
-                    var r = new Rectangle(0, 0, _c.Width, _c.Height);
-                    var fondo = _c is DateTimePicker ? Estilo.Campo : _c.Enabled || !(_c is TextBoxBase || _c is ComboBox) ? _c.BackColor : Estilo.Fondo;
-                    using (var p = new Pen(fondo)) // tapa el borde cuadrado de Windows
-                    {
-                        g.DrawRectangle(p, 0, 0, r.Width - 1, r.Height - 1);
-                        g.DrawRectangle(p, 1, 1, r.Width - 3, r.Height - 3);
-                    }
-                    int radio = Estilo.Px(5);
-                    Formas.TaparPuntas(g, r, radio, Formas.Detras(_c));
-                    g.SmoothingMode = SmoothingMode.AntiAlias;
-                    using (var camino = Formas.Redondo(new RectangleF(0, 0, r.Width - 1, r.Height - 1), radio))
-                    using (var p = new Pen(_adentro ? Estilo.Acento : _c.Enabled ? Estilo.BordeCampo : Estilo.Borde)) g.DrawPath(p, camino);
+                    b.Graphics.Clear(Relleno(_c));
+                    Trazar(b.Graphics, _c, _adentro);
+                    b.Render();
                 }
             }
             finally { ReleaseDC(Handle, dc); }
         }
 
+        private static Color Relleno(Control c) =>
+            c is DateTimePicker ? Estilo.Campo : c.Enabled ? c.BackColor : Estilo.Oscuro ? Estilo.Fondo : c is ComboBox ? Estilo.Fondo : SystemColors.Control;
+
+        /// <summary>Las puntas y el borde, sobre una casilla ya rellena.</summary>
+        internal static void Trazar(Graphics g, Control c, bool adentro)
+        {
+            int radio = Estilo.Px(5);
+            Formas.TaparPuntas(g, new Rectangle(0, 0, c.Width, c.Height), radio, Formas.Detras(c));
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            using (var camino = Formas.Redondo(new RectangleF(0, 0, c.Width - 1, c.Height - 1), radio))
+            using (var p = new Pen(adentro ? Estilo.Acento : c.Enabled ? Estilo.BordeCampo : Estilo.Borde)) g.DrawPath(p, camino);
+            g.SmoothingMode = SmoothingMode.Default;
+        }
+
         [DllImport("user32.dll")] private static extern IntPtr GetWindowDC(IntPtr h);
         [DllImport("user32.dll")] private static extern int ReleaseDC(IntPtr h, IntPtr dc);
-        [DllImport("user32.dll")] private static extern bool RedrawWindow(IntPtr h, IntPtr area, IntPtr region, int opciones);
+        [DllImport("gdi32.dll")] private static extern int ExcludeClipRect(IntPtr dc, int x1, int y1, int x2, int y2);
         [DllImport("user32.dll")] private static extern IntPtr SendMessage(IntPtr h, int m, IntPtr w, IntPtr l);
+        [DllImport("uxtheme.dll", CharSet = CharSet.Unicode)] private static extern int SetWindowTheme(IntPtr h, string tema, string partes);
     }
 }

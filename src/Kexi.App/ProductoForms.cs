@@ -106,39 +106,35 @@ namespace Kexi.App
         private readonly ComboBox _cboCategoria = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList };
         private readonly ComboBox _cboProveedor = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList };
         private readonly ComboBox _cboTipo = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList };
-        private readonly NumericUpDown _numCosto = Ui.Pesos();
-        private readonly NumericUpDown _numPrecio = Ui.Pesos();
-        private readonly CheckBox _chkIva = new CheckBox { Text = "Afecto a IVA", AutoSize = true };
-        private readonly CheckBox _chkBoton = new CheckBox { Text = "Favorito (botón en el punto de venta)", AutoSize = true, Margin = new Padding(24, 3, 3, 3) };
+        private readonly CheckBox _chkBoton = new CheckBox { Text = "Favorito (botón en el punto de venta)", AutoSize = true };
         private readonly CheckBox _chkVence = new CheckBox { Text = "Tiene vencimiento (la fecha se anota al recibirlo)", AutoSize = true, Margin = new Padding(20, 4, 3, 3) };
         private readonly NumericUpDown _numMinimo = Ui.Cantidad(0);
-        private readonly Label _lblCalculo = new Label { AutoSize = true, ForeColor = Estilo.TextoSuave };
+        private readonly Label _lblPrecio = new Label { AutoSize = true, Margin = new Padding(0, 9, 12, 3) };
+        private readonly BotonKexi _btnPacks = Ui.Boton("Cajas o packs", 150);
         private readonly Label _lblStock = new Label { AutoSize = true, ForeColor = Estilo.TextoSuave };
-        private readonly TextBox _txtEscanear = Ui.Texto(30);
-        private readonly DataGridView _grilla = Ui.Grilla();
         private decimal _iva = 19;
+        // Se cambian en sus propias ventanas y se guardan junto con la ficha
+        private long _costo, _precio;
+        private bool _afecto;
+        private List<ProductoCodigo> _codigos;
 
         public ProductoEditForm(Producto p)
         {
             _p = p;
-            Ui.EstiloDialogo(this, p.Id == 0 ? "Nuevo producto" : "Editar producto", 760, 680);
+            _costo = _p.Costo;
+            _precio = _p.PrecioVenta;
+            _afecto = _p.AfectoIva;
+            _codigos = _p.Codigos;
+            Ui.EstiloDialogo(this, p.Id == 0 ? "Nuevo producto" : "Editar producto", 760, p.Id == 0 ? 430 : 480);
 
             var t = Ui.Tabla(160);
-            t.Dock = DockStyle.Top;
-            t.AutoSize = true;
-            t.AutoScroll = false;
             Ui.Campo(t, "Código de barras:", _txtCodigoBarras);
             Ui.Completo(t, new Label { Text = "Escanee o escriba el código. Si lo deja vacío, se crea un EAN-13 automático.", ForeColor = Estilo.TextoSuave, AutoSize = true, Margin = new Padding(160, 0, 3, 4) });
             Ui.Campo(t, "Nombre:", _txtNombre);
             Ui.Campo(t, "Categoría:", _cboCategoria);
             Ui.Campo(t, "Proveedor:", _cboProveedor);
             Ui.Campo(t, "Se vende:", _cboTipo);
-            Ui.Campo(t, "Costo neto (sin IVA):", _numCosto);
-            Ui.Campo(t, "Precio venta (con IVA):", _numPrecio);
-            var opciones = new FlowLayoutPanel { AutoSize = true, WrapContents = false };
-            opciones.Controls.AddRange(new Control[] { _chkIva, _chkBoton });
-            Ui.Campo(t, "", opciones);
-            Ui.Completo(t, _lblCalculo).Margin = new Padding(160, 0, 3, 6);
+            Ui.Campo(t, "", _chkBoton);
             var minimo = new FlowLayoutPanel { AutoSize = true, WrapContents = false };
             _numMinimo.Width = 130;
             _numMinimo.Margin = new Padding(0, 2, 3, 3);
@@ -146,57 +142,35 @@ namespace Kexi.App
             Ui.Campo(t, "Stock mínimo:", minimo);
             Ui.Completo(t, _lblStock).Margin = new Padding(160, 0, 3, 6);
 
-            // ---- Códigos de barra ----
-            var grupo = new GroupBox { Text = "Otros códigos: cajas o packs (opcional; escanee o escriba y presione Enter)", Dock = DockStyle.Fill, Padding = new Padding(10) };
-            var filaEscaneo = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 40, WrapContents = false };
-            _txtEscanear.Width = 260;
-            var btnAgregar = Ui.Boton("Agregar", 100);
-            var btnQuitar = Ui.Boton("Quitar seleccionado", 170);
-            filaEscaneo.Controls.AddRange(new Control[] { _txtEscanear, btnAgregar, btnQuitar });
-
-            _grilla.ReadOnly = false;
-            _grilla.SelectionMode = DataGridViewSelectionMode.CellSelect;
-            _grilla.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "Código de barras", FillWeight = 160, MaxInputLength = 30 });
-            _grilla.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "Descuenta", FillWeight = 110, DefaultCellStyle = { Alignment = DataGridViewContentAlignment.MiddleRight } });
-            _grilla.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "Precio pack", FillWeight = 110, DefaultCellStyle = { Alignment = DataGridViewContentAlignment.MiddleRight } });
-            _grilla.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "Descripción", FillWeight = 150, MaxInputLength = 60 });
-            var ayuda = new Label
+            if (p.Id != 0) // al crear, el precio se pide después de "Guardar"
             {
-                Dock = DockStyle.Bottom, Height = 36, ForeColor = Estilo.TextoSuave,
-                Text = "Ejemplo: el código de la caja de 6 descuenta 6 unidades (con su precio pack, si lo tiene). El código de la unidad va arriba."
-            };
-            grupo.Controls.Add(_grilla);
-            grupo.Controls.Add(ayuda);
-            grupo.Controls.Add(filaEscaneo);
+                var precio = new FlowLayoutPanel { AutoSize = true, WrapContents = false };
+                var btnPrecio = Ui.Boton("Cambiar precio...", 150);
+                btnPrecio.Click += (s, e) => PedirPrecio(false);
+                precio.Controls.AddRange(new Control[] { _lblPrecio, btnPrecio });
+                Ui.Campo(t, "Precio de venta:", precio);
+            }
+            Ui.Completo(t, new Label { AutoSize = true }); // la última fila se estira
 
             var btnGuardar = Ui.Boton("Guardar (Ctrl+S)", 150);
             var btnCancelar = Ui.Boton("Cancelar");
             btnCancelar.DialogResult = DialogResult.Cancel;
             CancelButton = btnCancelar;
 
-            var contenedor = new Panel { Dock = DockStyle.Fill, Padding = new Padding(8, 0, 8, 8) };
-            contenedor.Controls.Add(grupo);
-            Controls.Add(contenedor);
             Controls.Add(t);
             var btnPrecios = Ui.Boton("Listas e historial de precios", 220);
             btnPrecios.Visible = p.Id != 0;
             btnPrecios.Click += (s, e) => { using (var f = new PreciosProductoForm(p.Id)) f.ShowDialog(this); };
-            Controls.Add(Ui.BarraBotones(btnGuardar, btnCancelar, btnPrecios));
+            _btnPacks.Visible = p.Id != 0;
+            _btnPacks.Click += (s, e) => VerPacks();
+            Controls.Add(Ui.BarraBotones(btnGuardar, btnCancelar, btnPrecios, _btnPacks));
 
             // ---- Eventos ----
             btnGuardar.Click += (s, e) => Guardar();
-            btnAgregar.Click += (s, e) => AgregarCodigo();
-            btnQuitar.Click += (s, e) => { if (_grilla.CurrentRow != null) _grilla.Rows.Remove(_grilla.CurrentRow); };
             // El lector envía Enter al terminar: pasar directo al nombre
             _txtCodigoBarras.KeyDown += (s, e) => { if (e.KeyCode == Keys.Enter) { _txtNombre.Focus(); e.Handled = e.SuppressKeyPress = true; } };
-            _txtEscanear.KeyDown += (s, e) => { if (e.KeyCode == Keys.Enter) { AgregarCodigo(); e.Handled = e.SuppressKeyPress = true; } };
             KeyDown += (s, e) => { if (e.Control && e.KeyCode == Keys.S) { Guardar(); e.Handled = e.SuppressKeyPress = true; } };
-            _numCosto.ValueChanged += (s, e) => Recalcular();
-            _numPrecio.ValueChanged += (s, e) => Recalcular();
-            _chkIva.CheckedChanged += (s, e) => Recalcular();
             _cboTipo.SelectedIndexChanged += (s, e) => CambioTipo();
-
-            if (!Sesion.Usuario.Puede(Permisos.Precio)) { _numPrecio.Enabled = false; _grilla.ReadOnly = true; btnAgregar.Enabled = btnQuitar.Enabled = _txtEscanear.Enabled = false; }
 
             CargarDatos();
             Shown += (s, e) => (_p.Id == 0 ? _txtCodigoBarras : _txtNombre).Focus();
@@ -229,9 +203,6 @@ namespace Kexi.App
 
             _txtCodigoBarras.Text = _p.CodigoBarras;
             _txtNombre.Text = _p.Nombre;
-            _numCosto.Value = Math.Min(_p.Costo, (long)_numCosto.Maximum);
-            _numPrecio.Value = Math.Min(_p.PrecioVenta, (long)_numPrecio.Maximum);
-            _chkIva.Checked = _p.AfectoIva;
             _chkBoton.Checked = _p.BotonVenta;
             _chkVence.Checked = _p.ControlaVencimiento;
             _numMinimo.Value = Math.Min(_p.StockMinimo, _numMinimo.Maximum);
@@ -239,10 +210,7 @@ namespace Kexi.App
                 ? "El stock se ingresa después de guardar, en Bodega → Entrada de mercadería (F6)."
                 : $"Stock actual: {Ui.FormatoCantidad(_p.Stock, _p.EsPeso)} (se modifica con Entrada o Conteo).";
 
-            foreach (var c in _p.Codigos)
-                _grilla.Rows.Add(c.CodigoBarras, c.Factor.ToString("0.###", CultureInfo.InvariantCulture),
-                    c.PrecioPack.HasValue ? c.PrecioPack.Value.ToString() : "", c.Descripcion);
-            Recalcular();
+            MostrarPrecio();
         }
 
         private static void Seleccionar(ComboBox cbo, int? id)
@@ -256,64 +224,47 @@ namespace Kexi.App
         {
             bool peso = _cboTipo.SelectedIndex == 1;
             _numMinimo.DecimalPlaces = peso ? 3 : 0;
-            Recalcular();
+            MostrarPrecio();
         }
 
-        private void Recalcular()
+        private void MostrarPrecio()
         {
-            long precio = (long)_numPrecio.Value, costo = (long)_numCosto.Value;
-            long neto = precio, iva = 0;
-            if (_chkIva.Checked) Clp.DesglosarIva(precio, _iva, out neto, out iva);
-            var margen = costo > 0 ? $"{(neto - costo) * 100m / costo:0.#}%" : "—";
-            var unidad = _cboTipo.SelectedIndex == 1 ? " por kg" : "";
-            _lblCalculo.Text = $"Neto: {Clp.Formatear(neto)} · IVA: {Clp.Formatear(iva)} · Ganancia: {Clp.Formatear(neto - costo)} ({margen}){unidad}";
-            _lblCalculo.ForeColor = neto < costo ? Estilo.Error : Estilo.TextoSuave;
+            _lblPrecio.Text = Clp.Formatear(_precio) + (_cboTipo.SelectedIndex == 1 ? " por kg" : "") + (_afecto ? " (con IVA)" : " (exento de IVA)");
+            _btnPacks.Text = _codigos.Count == 0 ? "Cajas o packs" : $"Cajas o packs ({_codigos.Count})";
         }
 
-        private void AgregarCodigo()
+        /// <summary>Abre la ventana del precio. Al crear, aceptar ahí guarda el producto.</summary>
+        private bool PedirPrecio(bool crear)
         {
-            var codigo = _txtEscanear.Text.Trim();
-            if (codigo.Length == 0) return;
-            if (codigo == _txtCodigoBarras.Text.Trim())
+            using (var f = new PrecioProductoForm(_txtNombre.Text.Trim(), _cboTipo.SelectedIndex == 1, _iva, _costo, _precio, _afecto, crear))
             {
-                Ui.Aviso(this, "Ese ya es el código de barras principal del producto.");
-                _txtEscanear.SelectAll();
-                return;
+                if (f.ShowDialog(this) != DialogResult.OK) return false;
+                _costo = f.Costo;
+                _precio = f.Precio;
+                _afecto = f.Afecto;
             }
-            foreach (DataGridViewRow r in _grilla.Rows)
-                if (string.Equals(r.Cells[0].Value as string, codigo, StringComparison.Ordinal))
-                {
-                    Ui.Aviso(this, "Ese código ya está en la lista.");
-                    _txtEscanear.SelectAll();
-                    return;
-                }
-            _grilla.Rows.Add(codigo, "1", "", "");
-            _txtEscanear.Clear();
-            _txtEscanear.Focus();
+            MostrarPrecio();
+            return true;
+        }
+
+        private void VerPacks()
+        {
+            using (var f = new PacksForm(_txtCodigoBarras.Text.Trim(), _codigos))
+                if (f.ShowDialog(this) == DialogResult.OK) _codigos = f.Codigos;
+            MostrarPrecio();
         }
 
         private void Guardar()
         {
-            _grilla.EndEdit();
-            var codigos = new List<ProductoCodigo>();
-            foreach (DataGridViewRow r in _grilla.Rows)
+            if (_p.Id == 0)
             {
-                if (r.IsNewRow) continue;
-                var cb = (r.Cells[0].Value as string ?? "").Trim();
-                var factorTxt = r.Cells[1].Value as string;
-                var packTxt = new string((r.Cells[2].Value as string ?? "").Where(char.IsDigit).ToArray());
-                if (cb.Length == 0 && string.IsNullOrWhiteSpace(factorTxt) && packTxt.Length == 0) continue;
-                if (!Ui.LeerDecimal(string.IsNullOrWhiteSpace(factorTxt) ? "1" : factorTxt, out var factor))
-                {
-                    Ui.Aviso(this, $"La cantidad del código {cb} no es un número válido.");
-                    return;
-                }
-                codigos.Add(new ProductoCodigo
-                {
-                    CodigoBarras = cb, Factor = factor,
-                    PrecioPack = packTxt.Length > 0 && long.TryParse(packTxt, out var pack) ? pack : (long?)null,
-                    Descripcion = r.Cells[3].Value as string
-                });
+                // Lo de esta ventana se revisa antes de pasar al precio
+                var codigo = _txtCodigoBarras.Text.Trim();
+                if (_txtNombre.Text.Trim().Length == 0) { Ui.Aviso(this, "Ingrese el nombre del producto."); _txtNombre.Focus(); return; }
+                Producto otro = null;
+                if (codigo.Length > 0 && !Ui.Intentar(this, () => otro = ProductoRepo.BuscarPorCodigo(codigo, out decimal _))) return;
+                if (otro != null) { Ui.Aviso(this, $"El código de barras {codigo} ya pertenece a \"{otro.Nombre}\"."); _txtCodigoBarras.Focus(); return; }
+                if (!PedirPrecio(true)) return;
             }
 
             var datos = new Producto
@@ -324,14 +275,14 @@ namespace Kexi.App
                 CategoriaId = (_cboCategoria.SelectedItem as Opcion)?.Id,
                 ProveedorId = (_cboProveedor.SelectedItem as Opcion)?.Id,
                 TipoVenta = _cboTipo.SelectedIndex == 1 ? TiposVenta.Peso : TiposVenta.Unidad,
-                Costo = (long)_numCosto.Value,
-                PrecioVenta = (long)_numPrecio.Value,
-                AfectoIva = _chkIva.Checked,
+                Costo = _costo,
+                PrecioVenta = _precio,
+                AfectoIva = _afecto,
                 StockMinimo = _numMinimo.Value,
                 BotonVenta = _chkBoton.Checked,
                 ControlaVencimiento = _chkVence.Checked,
                 Activo = _p.Activo,
-                Codigos = codigos
+                Codigos = _codigos
             };
 
             if (datos.PrecioVenta == 0 && !Ui.Confirmar(this, "El precio de venta es $0. ¿Guardar de todas formas?")) return;

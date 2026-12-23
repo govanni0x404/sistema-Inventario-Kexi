@@ -173,6 +173,7 @@ namespace Kexi.App
                 l.FlatStyle = FlatStyle.Flat;
                 PintorOscuro.Pintar(l);
             }
+            else if (c is DateTimePicker) PintorOscuro.Pintar(c);
             else if (c is NumericUpDown n)
                 foreach (Control parte in n.Controls)
                     if (!(parte is TextBoxBase)) parte.Paint += PintorOscuro.Flechas;
@@ -187,11 +188,7 @@ namespace Kexi.App
         {
             switch (c)
             {
-                case TextBoxBase t:
-                    t.BorderStyle = BorderStyle.FixedSingle;
-                    break;
                 case NumericUpDown n:
-                    n.BorderStyle = BorderStyle.FixedSingle;
                     n.BackColor = Estilo.Campo;
                     n.ForeColor = Estilo.Texto;
                     foreach (Control parte in n.Controls)
@@ -201,7 +198,7 @@ namespace Kexi.App
                     l.FlatStyle = FlatStyle.Flat;
                     break;
                 case ListBox lista:
-                    lista.BorderStyle = BorderStyle.FixedSingle;
+                    lista.BorderStyle = BorderStyle.Fixed3D;
                     break;
                 case GroupBox g:
                     g.ForeColor = Estilo.Texto;

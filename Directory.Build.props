@@ -2,7 +2,7 @@
   <!-- Configuración común para todos los proyectos de Kexi -->
   <PropertyGroup>
     <!-- Versión del sistema: se muestra en la esquina inferior derecha -->
-    <Version>0.32.0</Version>
+    <Version>0.33.0</Version>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <Company>Kexi</Company>
     <Product>Kexi - Inventario y Ventas</Product>

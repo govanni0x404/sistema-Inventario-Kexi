@@ -31,5 +31,10 @@ namespace Kexi.Core
             neto = (long)Math.Round(totalConIva / (1m + porcentajeIva / 100m), MidpointRounding.AwayFromZero);
             iva = totalConIva - neto;
         }
+
+        /// <summary>Precio de venta para ganar ese porcentaje sobre el costo. Costo y precio van los dos con IVA (o los dos sin, si es exento).
+        /// Sube a la decena, para que se pueda pagar justo en efectivo.</summary>
+        public static long SugerirPrecio(long costoBruto, decimal margen) =>
+            (long)(Math.Ceiling(Math.Round(costoBruto * (1 + margen / 100m), 4) / 10m) * 10m);
     }
 }

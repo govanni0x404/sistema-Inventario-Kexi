@@ -60,28 +60,22 @@ namespace Kexi.App
                     m.Result = (IntPtr)1;
                     return;
                 case WM_PAINT when Propio && _c.Width > 0 && _c.Height > 0:
-                    var dc = BeginPaint(Handle, out var ps);
-                    try
+                    EnBufer(_c, g =>
                     {
                         var area = _c.ClientRectangle;
-                        using (var destino = Graphics.FromHdc(dc))
-                        {
-                            if (_c is DateTimePicker)
-                                using (var b = new Bitmap(area.Width, area.Height, PixelFormat.Format32bppRgb))
-                                {
-                                    using (var g = Graphics.FromImage(b)) Dibujar(g, area);
-                                    Invertir(destino, b);
-                                }
-                            else // sobre una imagen, Windows deja la letra gruesa y dentada: se usa el mismo búfer que las demás ventanas
-                                using (var b = BufferedGraphicsManager.Current.Allocate(dc, area))
-                                {
-                                    Dibujar(b.Graphics, area);
-                                    b.Render();
-                                }
-                            if (!(_c is TextBoxBase)) Borde(destino, area, _c);
-                        }
-                    }
-                    finally { EndPaint(Handle, ref ps); }
+                        if (_c is DateTimePicker && Estilo.Oscuro) // Windows la dibuja en negro sobre blanco; aquí se le cambian los colores
+                            using (var negro = BufferedGraphicsManager.Current.Allocate(g, area))
+                            using (var b = new Bitmap(area.Width, area.Height, PixelFormat.Format32bppRgb))
+                            {
+                                Dibujar(negro.Graphics, area);
+                                using (var copia = Graphics.FromImage(b)) negro.Render(copia);
+                                Invertir(g, b);
+                            }
+                        else Dibujar(g, area);
+                        if (_c is DateTimePicker && _c.ClientSize.Width == _c.Width) // aquí el borde cuadrado de Windows viene en el mismo dibujo: se tapa
+                            using (var p = new Pen(Estilo.Campo, 2)) g.DrawRectangle(p, 1, 1, area.Width - 2, area.Height - 2);
+                        if (_c is ComboBox || _c is DateTimePicker && _c.ClientSize.Width == _c.Width) BordeSuave.Trazar(g, _c, _c.Focused);
+                    });
                     return;
                 case WM_NCDESTROY:
                     base.WndProc(ref m);
@@ -89,6 +83,22 @@ namespace Kexi.App
                     return;
             }
             base.WndProc(ref m);
+        }
+
+        /// <summary>Atiende el "píntese" de Windows de una sola vez: se dibuja aparte y se copia listo, sin parpadeo.</summary>
+        internal static void EnBufer(Control c, Action<Graphics> dibujar)
+        {
+            var dc = BeginPaint(c.Handle, out var ps);
+            try
+            {
+                if (c.ClientSize.Width < 1 || c.ClientSize.Height < 1) return;
+                using (var b = BufferedGraphicsManager.Current.Allocate(dc, c.ClientRectangle))
+                {
+                    dibujar(b.Graphics);
+                    b.Render();
+                }
+            }
+            finally { EndPaint(c.Handle, ref ps); }
         }
 
         /// <summary>Una casilla de texto solo se repinta cuando está apagada: ahí Windows usa un gris que no se lee.</summary>
@@ -137,11 +147,6 @@ namespace Kexi.App
             g.SmoothingMode = SmoothingMode.AntiAlias;
             using (var p = new Pen(activa ? Estilo.TextoSuave : Estilo.Borde, Math.Max(1.4f, Estilo.Px(100) / 70f))) g.DrawLines(p, new[] { new PointF(x - a, y - b), new PointF(x, y + b), new PointF(x + a, y - b) });
             g.SmoothingMode = SmoothingMode.Default;
-        }
-
-        private static void Borde(Graphics g, Rectangle area, Control c)
-        {
-            using (var p = new Pen(c.Focused ? Estilo.Acento : Estilo.Borde)) g.DrawRectangle(p, 0, 0, area.Width - 1, area.Height - 1);
         }
 
         /// <summary>Copia pasando el blanco al fondo de las casillas y el negro al color del texto.</summary>
